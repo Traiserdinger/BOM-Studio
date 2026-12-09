@@ -295,4 +295,104 @@ describe('syncCartsToShops', () => {
     expect(report.openedCheckoutShops).toEqual(['tuyetnga'])
     expect(onProgress).toHaveBeenCalled()
   })
+
+  it('test_preserves_prior_shop_pushed_status_when_later_shop_setup_throws', async () => {
+    const shop1Adapter = makeMockAdapter('thegioiic')
+    const shop2Adapter = makeMockAdapter('icdayroi', {
+      clearCart: vi.fn(async () => {
+        throw new Error('Clear cart failed on icdayroi')
+      })
+    })
+    const shop3Adapter = makeMockAdapter('tuyetnga')
+
+    const contexts: Record<ShopId, CartActionContext> = {
+      thegioiic: makeMockContext('https://thegioiic.example.com'),
+      icdayroi: makeMockContext('https://icdayroi.example.com'),
+      tuyetnga: makeMockContext('https://tuyetnga.example.com')
+    }
+
+    const p1 = makeProduct('thegioiic', 'p-tg-1')
+    const p2 = makeProduct('icdayroi', 'p-ic-1')
+    const p3 = makeProduct('tuyetnga', 'p-tn-1')
+
+    const rows: BomRow[] = [
+      makeRow('1', { selectedProduct: p1, orderQty: 5 }),
+      makeRow('2', { selectedProduct: p2, orderQty: 3 }),
+      makeRow('3', { selectedProduct: p3, orderQty: 2 })
+    ]
+
+    const adapters: Record<ShopId, ShopAdapter> = {
+      thegioiic: shop1Adapter,
+      icdayroi: shop2Adapter,
+      tuyetnga: shop3Adapter
+    }
+
+    const deps: CartSyncDeps = {
+      getAdapter: (shop) => adapters[shop],
+      getContext: vi.fn(async (shop: ShopId) => {
+        if (shop === 'tuyetnga') {
+          throw new Error('WebContentsView unavailable')
+        }
+        return contexts[shop]
+      })
+    }
+
+    const { updatedRows, report } = await syncCartsToShops(
+      rows,
+      { clearExistingCart: true },
+      deps
+    )
+
+    expect(updatedRows[0].pushStatus).toBe('pushed')
+    expect(updatedRows[0].pushError).toBeUndefined()
+    expect(updatedRows[1].pushStatus).toBe('failed')
+    expect(updatedRows[1].pushError).toBe('Clear cart failed on icdayroi')
+    expect(updatedRows[2].pushStatus).toBe('failed')
+    expect(updatedRows[2].pushError).toBe('WebContentsView unavailable')
+
+    expect(report.openedCheckoutShops).toEqual(['thegioiic'])
+    expect(report.results).toEqual([
+      { rowId: '1', shop: 'thegioiic', status: 'pushed' },
+      {
+        rowId: '2',
+        shop: 'icdayroi',
+        status: 'failed',
+        error: 'Clear cart failed on icdayroi'
+      },
+      {
+        rowId: '3',
+        shop: 'tuyetnga',
+        status: 'failed',
+        error: 'WebContentsView unavailable'
+      }
+    ])
+  })
+
+  it('test_preserves_pushed_status_when_post_push_navigate_throws', async () => {
+    const adapter = makeMockAdapter('thegioiic')
+    const ctx = makeMockContext('https://thegioiic.example.com')
+    ctx.navigate = vi.fn(async () => {
+      throw new Error('Navigation timeout')
+    })
+
+    const p1 = makeProduct('thegioiic', 'p-tg-1')
+    const rows: BomRow[] = [makeRow('1', { selectedProduct: p1, orderQty: 4 })]
+
+    const deps: CartSyncDeps = {
+      getAdapter: () => adapter,
+      getContext: vi.fn(async () => ctx)
+    }
+
+    const { updatedRows, report } = await syncCartsToShops(
+      rows,
+      { clearExistingCart: false },
+      deps
+    )
+
+    expect(updatedRows[0].pushStatus).toBe('pushed')
+    expect(report.results).toEqual([
+      { rowId: '1', shop: 'thegioiic', status: 'pushed' }
+    ])
+    expect(report.openedCheckoutShops).toEqual([])
+  })
 })

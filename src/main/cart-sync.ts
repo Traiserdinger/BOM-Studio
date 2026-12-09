@@ -88,16 +88,45 @@ export async function syncCartsToShops(
     }
 
     const adapter = deps.getAdapter(shop)
-    const ctx = await deps.getContext(shop)
-    const loggedIn = await adapter.checkLogin(ctx)
+    let ctx: CartActionContext
 
-    if (!loggedIn) {
-      loginRequiredShops.push(shop)
+    try {
+      ctx = await deps.getContext(shop)
+      const loggedIn = await adapter.checkLogin(ctx)
+
+      if (!loggedIn) {
+        loginRequiredShops.push(shop)
+        continue
+      }
+
+      if (options.clearExistingCart) {
+        await adapter.clearCart(ctx)
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      for (let i = 0; i < queuedIndices.length; i += 1) {
+        const rowIdx = queuedIndices[i]
+        const row = updatedRows[rowIdx]
+        updatedRows[rowIdx] = {
+          ...row,
+          pushStatus: 'failed',
+          pushError: message
+        }
+        results.push({
+          rowId: row.id,
+          shop,
+          status: 'failed',
+          error: message
+        })
+        deps.onProgress?.({
+          shop,
+          rowId: row.id,
+          index: i + 1,
+          total: queuedIndices.length,
+          status: 'failed'
+        })
+      }
       continue
-    }
-
-    if (options.clearExistingCart) {
-      await adapter.clearCart(ctx)
     }
 
     let pushedCount = 0
@@ -165,8 +194,12 @@ export async function syncCartsToShops(
     }
 
     if (pushedCount >= 1) {
-      await ctx.navigate(adapter.cartUrl)
-      openedCheckoutShops.push(shop)
+      try {
+        await ctx.navigate(adapter.cartUrl)
+        openedCheckoutShops.push(shop)
+      } catch {
+        // Preserve already-pushed rows even if post-push navigation fails
+      }
     }
   }
 
