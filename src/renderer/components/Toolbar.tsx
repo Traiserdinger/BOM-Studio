@@ -4,6 +4,7 @@ interface ToolbarProps {
   rowCount: number
   isSearchingAll: boolean
   isImporting: boolean
+  isLocked: boolean
   onImportFile: () => void
   onQuickAdd: (query: string, qty: number) => void
   onSearchAll: () => void
@@ -15,6 +16,7 @@ export function Toolbar({
   rowCount,
   isSearchingAll,
   isImporting,
+  isLocked,
   onImportFile,
   onQuickAdd,
   onSearchAll,
@@ -26,6 +28,7 @@ export function Toolbar({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
+    if (isLocked) return
     const trimmed = quickQuery.trim()
     if (!trimmed) return
     const parsedQty = Number.parseInt(quickQty, 10)
@@ -42,7 +45,7 @@ export function Toolbar({
           type="button"
           className="btn btn--primary"
           onClick={onImportFile}
-          disabled={isImporting}
+          disabled={isImporting || isLocked}
         >
           {isImporting ? 'Đang mở...' : 'Import BOM (.xlsx/.csv)'}
         </button>
@@ -51,7 +54,7 @@ export function Toolbar({
           type="button"
           className="btn btn--secondary"
           onClick={onSearchAll}
-          disabled={rowCount === 0 || isSearchingAll}
+          disabled={rowCount === 0 || isSearchingAll || isLocked}
         >
           {isSearchingAll ? 'Đang tìm toàn bộ...' : 'Tìm tự động toàn bộ BOM'}
         </button>
@@ -63,6 +66,7 @@ export function Toolbar({
           className="input input--quick-query"
           placeholder="VD: 100nf 0402, SMBJ15A..."
           value={quickQuery}
+          disabled={isLocked}
           onChange={(e) => setQuickQuery(e.target.value)}
           aria-label="Từ khóa linh kiện thêm nhanh"
         />
@@ -72,6 +76,7 @@ export function Toolbar({
           min={1}
           step={1}
           value={quickQty}
+          disabled={isLocked}
           onChange={(e) => setQuickQty(e.target.value)}
           aria-label="Số lượng"
           title="Số lượng BOM"
@@ -79,7 +84,7 @@ export function Toolbar({
         <button
           type="submit"
           className="btn btn--accent"
-          disabled={!quickQuery.trim()}
+          disabled={isLocked || !quickQuery.trim()}
         >
           Thêm &amp; Tìm
         </button>
@@ -89,6 +94,7 @@ export function Toolbar({
         <button
           type="button"
           className="btn btn--outline"
+          disabled={isLocked}
           onClick={onOpenHistory}
         >
           Lịch sử BOM &amp; Mapping
@@ -97,6 +103,7 @@ export function Toolbar({
           <button
             type="button"
             className="btn btn--ghost btn--danger-text"
+            disabled={isLocked}
             onClick={onClearAll}
             title="Xóa toàn bộ bảng BOM hiện tại"
           >

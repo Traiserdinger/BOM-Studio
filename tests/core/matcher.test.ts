@@ -307,4 +307,99 @@ describe('matcher', () => {
       ).confidence
     ).toBe('loose')
   })
+
+  it('test_user_edited_query_drives_match_instead_of_stale_mpn_or_passive_fields', async () => {
+    const icRow = makeRow({
+      mpn: 'SMBJ15A',
+      rawName: 'TVS Diode',
+      footprint: 'DO-214AA',
+      query: 'P6KE15A',
+      bomQty: 5
+    })
+
+    const p6keCandidate = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-p6ke15a',
+      title: 'Diode TVS P6KE15A 600W DO-15',
+      priceVnd: 2200,
+      inStock: true,
+      stockCount: 50,
+      packSize: 1
+    })
+
+    const icSearch = vi.fn<SearchFn>(async (shop, query) => {
+      if (shop === 'thegioiic' && query === 'P6KE15A') return [p6keCandidate]
+      return []
+    })
+
+    const icResult = await matchBomRow(icRow, { search: icSearch })
+    expect(icResult.matchStatus).toBe('exact')
+    expect(icResult.selectedProduct?.productId).toBe('tg-p6ke15a')
+    expect(icSearch.mock.calls.map(([, q]) => q)).toEqual(['P6KE15A'])
+
+    const passiveRow = makeRow({
+      value: '100nF',
+      footprint: '0402',
+      rawName: 'Ceramic Cap',
+      query: '100nF 0603',
+      bomQty: 20
+    })
+
+    const cap0603Candidate = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-100nf-0603',
+      title: 'Tụ dán 0603 100nF 50V gói 100 con',
+      priceVnd: 4500,
+      inStock: true,
+      stockCount: 20,
+      packSize: 100
+    })
+
+    const passiveSearch = vi.fn<SearchFn>(async (shop, query) => {
+      if (shop === 'thegioiic' && query === '100nF 0603') return [cap0603Candidate]
+      return []
+    })
+
+    const passiveResult = await matchBomRow(passiveRow, { search: passiveSearch })
+    expect(passiveResult.matchStatus).toBe('exact')
+    expect(passiveResult.selectedProduct?.productId).toBe('tg-100nf-0603')
+    expect(passiveSearch.mock.calls.map(([, q]) => q)).toEqual(['100nF 0603'])
+  })
+
+  it('test_pickBestExact_prefers_priced_over_unpriced_contact_listings', async () => {
+    const row = makeRow({
+      mpn: 'SMBJ15A',
+      query: 'SMBJ15A',
+      bomQty: 5
+    })
+
+    const unpriced = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-contact',
+      title: 'Diode TVS SMBJ15A 15V 600W',
+      priceVnd: 0,
+      inStock: true,
+      stockCount: 100,
+      packSize: 1
+    })
+
+    const priced = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-priced',
+      title: 'Diode TVS SMBJ15A 15V 600W DO-214AA',
+      priceVnd: 2500,
+      inStock: true,
+      stockCount: 100,
+      packSize: 1
+    })
+
+    const search = vi.fn<SearchFn>(async (shop) => {
+      if (shop === 'thegioiic') return [unpriced, priced]
+      return []
+    })
+
+    const result = await matchBomRow(row, { search })
+    expect(result.matchStatus).toBe('exact')
+    expect(result.selectedProduct?.productId).toBe('tg-priced')
+  })
 })

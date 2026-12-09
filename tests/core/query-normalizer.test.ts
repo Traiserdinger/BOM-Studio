@@ -139,4 +139,29 @@ describe('query-normalizer', () => {
     expect(calcOrderQty(10, -2)).toBe(10)
     expect(calcOrderQty(0, 100)).toBe(0)
   })
+
+  it('test_user_edited_query_overrides_stale_structured_fields', () => {
+    const editedIc = buildQueryPlan({
+      mpn: 'SMBJ15A',
+      rawName: 'TVS Diode',
+      footprint: 'DO-214AA',
+      query: 'P6KE15A'
+    })
+    expect(editedIc.kind).toBe('ic')
+    expect(editedIc.mpn).toBe('P6KE15A')
+    expect(editedIc.queries[0]).toBe('P6KE15A')
+    expect(editedIc.queries).not.toContain('SMBJ15A')
+
+    const editedPassive = buildQueryPlan({
+      value: '100nF',
+      footprint: '0402',
+      rawName: 'Ceramic Cap',
+      query: '100nF 0603'
+    })
+    expect(editedPassive.kind).toBe('passive')
+    expect(editedPassive.canonicalValue).toBe('100nf')
+    expect(editedPassive.footprint).toBe('0603')
+    expect(editedPassive.queries).toContain('100nF 0603')
+    expect(editedPassive.queries).not.toContain('100nF 0402')
+  })
 })

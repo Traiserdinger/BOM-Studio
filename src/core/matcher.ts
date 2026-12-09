@@ -193,6 +193,22 @@ function totalPrice(candidate: ProductCandidate, orderQty: number): number {
   return candidate.priceVnd * orderQty
 }
 
+function isBetterExactCandidate(
+  candidate: ProductCandidate,
+  evaluation: CandidateEvaluation,
+  best: { candidate: ProductCandidate; evaluation: CandidateEvaluation }
+): boolean {
+  const candidatePriced = candidate.priceVnd > 0
+  const bestPriced = best.candidate.priceVnd > 0
+  if (candidatePriced !== bestPriced) {
+    return candidatePriced
+  }
+  return (
+    totalPrice(candidate, evaluation.orderQty) <
+    totalPrice(best.candidate, best.evaluation.orderQty)
+  )
+}
+
 function pickBestExact(
   candidates: ProductCandidate[],
   plan: NormalizedQueryPlan,
@@ -203,11 +219,7 @@ function pickBestExact(
   for (const candidate of candidates) {
     const evaluation = evaluateCandidate(plan, candidate, bomQty)
     if (evaluation.confidence !== 'exact' || !evaluation.sufficientStock) continue
-    if (
-      !best ||
-      totalPrice(candidate, evaluation.orderQty) <
-        totalPrice(best.candidate, best.evaluation.orderQty)
-    ) {
+    if (!best || isBetterExactCandidate(candidate, evaluation, best)) {
       best = { candidate, evaluation }
     }
   }

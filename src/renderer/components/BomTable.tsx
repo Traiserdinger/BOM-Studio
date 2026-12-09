@@ -190,7 +190,7 @@ export function BomTable({
                 <td className="col-num">
                   <QtyInput
                     value={row.bomQty}
-                    disabled={isTableLocked}
+                    disabled={isTableLocked || isSearching}
                     ariaLabel={`SL BOM dòng ${idx + 1}`}
                     onCommit={(val) => onBomQtyChange(row.id, val)}
                   />
@@ -205,7 +205,7 @@ export function BomTable({
                 <td className="col-num">
                   <QtyInput
                     value={row.orderQty}
-                    disabled={isTableLocked}
+                    disabled={isTableLocked || isSearching}
                     ariaLabel={`SL đặt dòng ${idx + 1}`}
                     onCommit={(val) => onOrderQtyChange(row.id, val)}
                   />

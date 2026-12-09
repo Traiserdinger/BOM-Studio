@@ -73,7 +73,7 @@ export function createManualBomRow(query: string, qty: number): BomRow {
   return {
     id,
     designator: '',
-    rawName: trimmed,
+    rawName: '',
     value: '',
     footprint: '',
     mpn: '',

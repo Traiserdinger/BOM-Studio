@@ -487,6 +487,15 @@ export function buildQueryPlan(input: QueryPlanInput): NormalizedQueryPlan {
   const rawMpn = input.mpn?.trim() || ''
   const rawQuery = input.query?.trim() || ''
 
+  const hasStructuredFields = Boolean(rawName || rawValue || rawFootprint || rawMpn)
+  const defaultAutoQuery = (
+    rawMpn || [rawValue || rawName, rawFootprint].filter(Boolean).join(' ')
+  ).trim()
+
+  if (rawQuery && hasStructuredFields && rawQuery !== defaultAutoQuery) {
+    return buildQueryPlan({ query: rawQuery })
+  }
+
   const footprint =
     (rawFootprint ? extractFootprint(rawFootprint) : null) ??
     extractFootprint([rawValue, rawName, rawQuery].filter(Boolean).join(' ')) ??

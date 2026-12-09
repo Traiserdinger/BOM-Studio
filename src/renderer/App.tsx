@@ -72,6 +72,8 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
   const workspaceLoadedRef = useRef(false)
+  const latestRowsRef = useRef<BomRow[]>(rows)
+  const pendingSaveTimerRef = useRef<number | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
   const showToast = useCallback((type: ToastMessage['type'], message: string) => {
@@ -133,16 +135,41 @@ export default function App() {
     }
   }, [handleCheckLogins])
 
+  useEffect(() => {
+    latestRowsRef.current = rows
+  }, [rows])
+
   // Debounced workspace auto-save
   useEffect(() => {
     if (!workspaceLoadedRef.current) return
     const timer = window.setTimeout(() => {
-      void window.bomApi.saveWorkspace(rows).catch(() => undefined)
+      pendingSaveTimerRef.current = null
+      void window.bomApi.saveWorkspace(latestRowsRef.current).catch(() => undefined)
     }, 400)
+    pendingSaveTimerRef.current = timer
     return () => {
       window.clearTimeout(timer)
+      if (pendingSaveTimerRef.current === timer) {
+        pendingSaveTimerRef.current = null
+      }
     }
   }, [rows])
+
+  // Flush pending debounced auto-save immediately on window close
+  useEffect(() => {
+    const handleBeforeUnload = (): void => {
+      if (!workspaceLoadedRef.current) return
+      if (pendingSaveTimerRef.current !== null) {
+        window.clearTimeout(pendingSaveTimerRef.current)
+        pendingSaveTimerRef.current = null
+        void window.bomApi.saveWorkspace(latestRowsRef.current).catch(() => undefined)
+      }
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+    }
+  }, [])
 
   const handleSwitchTab = useCallback(async (tab: AppTab) => {
     setActiveTab(tab)
@@ -478,13 +505,18 @@ export default function App() {
 
   const handleLoadSavedBom = useCallback(
     (bom: SavedBom, refreshPrices: boolean) => {
-      setRows(bom.rows)
+      const resetRows = bom.rows.map((row) => ({
+        ...row,
+        pushStatus: 'unpushed' as const,
+        pushError: undefined
+      }))
+      setRows(resetRows)
       setIsHistoryOpen(false)
       setDrawerRowId(null)
       setLastSyncReport(null)
-      showToast('success', `Đã mở BOM "${bom.name}" (${bom.rows.length} mục)`)
-      if (refreshPrices && bom.rows.length > 0) {
-        void runSearchAllRows(bom.rows)
+      showToast('success', `Đã mở BOM "${bom.name}" (${resetRows.length} mục)`)
+      if (refreshPrices && resetRows.length > 0) {
+        void runSearchAllRows(resetRows)
       }
     },
     [runSearchAllRows, showToast]
@@ -512,6 +544,7 @@ export default function App() {
             rowCount={rows.length}
             isSearchingAll={isSearchingAll}
             isImporting={isImporting}
+            isLocked={isSearchingAll || isSyncingCarts}
             onImportFile={() => void handleImportFile()}
             onQuickAdd={handleQuickAdd}
             onSearchAll={handleSearchAll}
