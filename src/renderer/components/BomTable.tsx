@@ -1,9 +1,70 @@
+import { useEffect, useState } from 'react'
 import type { BomRow } from '../../shared/types'
 import { formatVnd, MATCH_STATUS_LABEL, PUSH_STATUS_LABEL, SHOP_META } from '../utils'
+
+interface QtyInputProps {
+  value: number
+  disabled?: boolean
+  ariaLabel: string
+  onCommit: (nextValue: number) => void
+}
+
+function QtyInput({ value, disabled, ariaLabel, onCommit }: QtyInputProps) {
+  const [draft, setDraft] = useState(() => String(value))
+  const [isFocused, setIsFocused] = useState(false)
+
+  useEffect(() => {
+    if (!isFocused) {
+      setDraft(String(value))
+    }
+  }, [value, isFocused])
+
+  return (
+    <input
+      type="number"
+      className="input input--table input--num tabular-nums"
+      min={1}
+      step={1}
+      value={draft}
+      disabled={disabled}
+      onFocus={() => setIsFocused(true)}
+      onChange={(e) => {
+        const raw = e.target.value
+        setDraft(raw)
+        const trimmed = raw.trim()
+        if (trimmed === '') return
+        const parsed = Number.parseInt(trimmed, 10)
+        if (Number.isFinite(parsed) && parsed >= 1) {
+          onCommit(parsed)
+        }
+      }}
+      onBlur={() => {
+        setIsFocused(false)
+        const trimmed = draft.trim()
+        if (trimmed === '') {
+          setDraft(String(value))
+          return
+        }
+        const parsed = Number.parseInt(trimmed, 10)
+        if (!Number.isFinite(parsed)) {
+          setDraft(String(value))
+          return
+        }
+        const clamped = Math.max(1, parsed)
+        if (clamped !== value) {
+          onCommit(clamped)
+        }
+        setDraft(String(clamped))
+      }}
+      aria-label={ariaLabel}
+    />
+  )
+}
 
 interface BomTableProps {
   rows: BomRow[]
   searchingRowIds: ReadonlySet<string>
+  isTableLocked: boolean
   activeDrawerRowId: string | null
   onQueryChange: (rowId: string, query: string) => void
   onSearchRow: (rowId: string) => void
@@ -17,6 +78,7 @@ interface BomTableProps {
 export function BomTable({
   rows,
   searchingRowIds,
+  isTableLocked,
   activeDrawerRowId,
   onQueryChange,
   onSearchRow,
@@ -103,9 +165,10 @@ export function BomTable({
                       type="text"
                       className="input input--table"
                       value={row.query}
+                      disabled={isTableLocked || isSearching}
                       onChange={(e) => onQueryChange(row.id, e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !isTableLocked && !isSearching) {
                           e.preventDefault()
                           onSearchRow(row.id)
                         }
@@ -116,7 +179,7 @@ export function BomTable({
                       type="button"
                       className="btn btn--icon"
                       onClick={() => onSearchRow(row.id)}
-                      disabled={isSearching || !row.query.trim()}
+                      disabled={isTableLocked || isSearching || !row.query.trim()}
                       title="Tìm lại dòng này"
                     >
                       {isSearching ? '…' : 'Tìm'}
@@ -125,19 +188,11 @@ export function BomTable({
                 </td>
 
                 <td className="col-num">
-                  <input
-                    type="number"
-                    className="input input--table input--num tabular-nums"
-                    min={1}
-                    step={1}
+                  <QtyInput
                     value={row.bomQty}
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10)
-                      if (Number.isFinite(val) && val >= 1) {
-                        onBomQtyChange(row.id, val)
-                      }
-                    }}
-                    aria-label={`SL BOM dòng ${idx + 1}`}
+                    disabled={isTableLocked}
+                    ariaLabel={`SL BOM dòng ${idx + 1}`}
+                    onCommit={(val) => onBomQtyChange(row.id, val)}
                   />
                 </td>
 
@@ -148,31 +203,28 @@ export function BomTable({
                 </td>
 
                 <td className="col-num">
-                  <input
-                    type="number"
-                    className="input input--table input--num tabular-nums"
-                    min={1}
-                    step={1}
+                  <QtyInput
                     value={row.orderQty}
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10)
-                      if (Number.isFinite(val) && val >= 1) {
-                        onOrderQtyChange(row.id, val)
-                      }
-                    }}
-                    aria-label={`SL đặt dòng ${idx + 1}`}
+                    disabled={isTableLocked}
+                    ariaLabel={`SL đặt dòng ${idx + 1}`}
+                    onCommit={(val) => onOrderQtyChange(row.id, val)}
                   />
                 </td>
 
                 <td className="col-product">
                   {product ? (
                     <div
-                      className="product-cell product-cell--clickable"
-                      onClick={() => onOpenDrawer(row.id)}
+                      className={`product-cell ${
+                        isTableLocked ? 'product-cell--disabled' : 'product-cell--clickable'
+                      }`}
+                      onClick={() => {
+                        if (!isTableLocked) onOpenDrawer(row.id)
+                      }}
                       role="button"
-                      tabIndex={0}
+                      tabIndex={isTableLocked ? -1 : 0}
+                      aria-disabled={isTableLocked}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                        if (!isTableLocked && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault()
                           onOpenDrawer(row.id)
                         }
@@ -215,6 +267,7 @@ export function BomTable({
                       <button
                         type="button"
                         className="btn btn--outline btn--xs"
+                        disabled={isTableLocked}
                         onClick={() => onOpenDrawer(row.id)}
                       >
                         Chọn / So sánh
@@ -232,6 +285,7 @@ export function BomTable({
                       <button
                         type="button"
                         className="btn btn--confirm btn--xs"
+                        disabled={isTableLocked}
                         onClick={() => onConfirmRow(row.id)}
                         title="Xác nhận đúng sản phẩm này và lưu vào Mapping đã học"
                       >
@@ -258,6 +312,7 @@ export function BomTable({
                   <button
                     type="button"
                     className="btn btn--delete"
+                    disabled={isTableLocked}
                     onClick={() => onDeleteRow(row.id)}
                     title="Xóa dòng này"
                     aria-label={`Xóa dòng ${idx + 1}`}

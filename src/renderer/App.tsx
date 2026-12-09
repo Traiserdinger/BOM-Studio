@@ -39,6 +39,20 @@ const INITIAL_LOGIN_STATUS: ShopLoginStatus = {
   tuyetnga: false
 }
 
+function reconcileMatchedRow(existing: BomRow, matched: BomRow): BomRow {
+  const changedWhilePushed =
+    existing.pushStatus === 'pushed' &&
+    (existing.selectedProduct?.shop !== matched.selectedProduct?.shop ||
+      existing.selectedProduct?.productId !== matched.selectedProduct?.productId ||
+      existing.selectedProduct?.variantId !== matched.selectedProduct?.variantId ||
+      existing.orderQty !== matched.orderQty)
+
+  return {
+    ...matched,
+    pushStatus: changedWhilePushed ? 'modified' : existing.pushStatus
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('bom')
   const [rows, setRows] = useState<BomRow[]>([])
@@ -171,18 +185,7 @@ export default function App() {
       try {
         const matched = await window.bomApi.searchRow(targetRow)
         setRows((prev) =>
-          prev.map((r) => {
-            if (r.id !== targetRow.id) return r
-            const prevProductId = r.selectedProduct?.productId
-            const nextProductId = matched.selectedProduct?.productId
-            const changedWhilePushed =
-              r.pushStatus === 'pushed' &&
-              (prevProductId !== nextProductId || r.orderQty !== matched.orderQty)
-            return {
-              ...matched,
-              pushStatus: changedWhilePushed ? 'modified' : matched.pushStatus
-            }
-          })
+          prev.map((r) => (r.id === targetRow.id ? reconcileMatchedRow(r, matched) : r))
         )
       } catch (err) {
         showToast('error', err instanceof Error ? err.message : 'Tìm kiếm linh kiện thất bại')
@@ -269,9 +272,16 @@ export default function App() {
     async (targetRows: BomRow[]) => {
       if (targetRows.length === 0) return
       setIsSearchingAll(true)
+      setDrawerRowId(null)
       try {
         const updated = await window.bomApi.searchAll(targetRows)
-        setRows(updated)
+        const matchedById = new Map(updated.map((r) => [r.id, r]))
+        setRows((prev) =>
+          prev.map((existing) => {
+            const matched = matchedById.get(existing.id)
+            return matched ? reconcileMatchedRow(existing, matched) : existing
+          })
+        )
         const exactCount = updated.filter((r) => r.matchStatus === 'exact').length
         const confirmCount = updated.filter(
           (r) => r.matchStatus === 'needs_confirmation'
@@ -426,6 +436,7 @@ export default function App() {
   const handleSyncCarts = useCallback(
     async (shops?: ShopId[]) => {
       setIsSyncingCarts(true)
+      setDrawerRowId(null)
       setCartProgress(null)
       setLastSyncReport(null)
       try {
@@ -527,6 +538,7 @@ export default function App() {
               <BomTable
                 rows={rows}
                 searchingRowIds={searchingRowIds}
+                isTableLocked={isSearchingAll || isSyncingCarts}
                 activeDrawerRowId={drawerRowId}
                 onQueryChange={handleQueryChange}
                 onSearchRow={handleSearchRowById}

@@ -675,6 +675,11 @@ body,
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
 }
 
+.product-cell--disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .product-cell--empty {
   flex-direction: row;
   align-items: center;
