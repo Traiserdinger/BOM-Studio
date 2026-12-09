@@ -1,6 +1,7 @@
 import {
   DEFAULT_SHOP_PRIORITY,
   type BomRow,
+  type EnrichedSpec,
   type LearnedMapping,
   type ProductCandidate,
   type ShopId
@@ -125,11 +126,11 @@ function tokenizeUnicodeWords(text: string): string[] {
     .filter(Boolean)
 }
 
-function evaluateGenericConfidence(
-  plan: NormalizedQueryPlan,
+function evaluateGenericTokens(
+  queryText: string,
   title: string
 ): 'exact' | 'loose' | 'none' {
-  const queryTokens = Array.from(new Set(tokenizeUnicodeWords(plan.queries[0] ?? '')))
+  const queryTokens = Array.from(new Set(tokenizeUnicodeWords(queryText)))
   if (queryTokens.length === 0) return 'none'
 
   const titleTokens = new Set(tokenizeUnicodeWords(title))
@@ -145,10 +146,72 @@ function evaluateGenericConfidence(
   return 'none'
 }
 
+function evaluateGenericConfidence(
+  plan: NormalizedQueryPlan,
+  title: string
+): 'exact' | 'loose' | 'none' {
+  return evaluateGenericTokens(plan.queries[0] ?? '', title)
+}
+
+function scoreEnrichmentMatch(
+  title: string,
+  enrichedSpec?: EnrichedSpec | null
+): number {
+  if (!enrichedSpec) return 0
+  let score = 0
+
+  if (enrichedSpec.mounting === 'SMD') {
+    if (/(?:^|[^\p{L}\p{N}])(?:SMD|SMT|dán)(?=$|[^\p{L}\p{N}])/iu.test(title)) {
+      score += 2
+    }
+  } else if (enrichedSpec.mounting === 'THT') {
+    if (/(?:^|[^\p{L}\p{N}])(?:THT|DIP|cắm)(?=$|[^\p{L}\p{N}])/iu.test(title)) {
+      score += 2
+    }
+  }
+
+  if (enrichedSpec.voltage) {
+    const voltRe = new RegExp(
+      `(?<![0-9.])${escapeRegExp(enrichedSpec.voltage.trim())}(?![A-Za-z0-9])`,
+      'i'
+    )
+    if (voltRe.test(title)) {
+      score += 2
+    }
+  }
+
+  if (enrichedSpec.dimensions) {
+    const parts = enrichedSpec.dimensions
+      .trim()
+      .split(/[x×*]/i)
+      .map((p) => p.trim())
+      .filter(Boolean)
+    if (parts.length === 2) {
+      const dimRe = new RegExp(
+        `(?<![0-9.])${escapeRegExp(parts[0])}\\s*[x×*]\\s*${escapeRegExp(parts[1])}(?![0-9])`,
+        'i'
+      )
+      if (dimRe.test(title)) {
+        score += 4
+      }
+    }
+  }
+
+  if (enrichedSpec.packageName) {
+    const pkgConfidence = evaluateGenericTokens(enrichedSpec.packageName, title)
+    if (pkgConfidence === 'exact') {
+      score += 2
+    }
+  }
+
+  return score
+}
+
 export function evaluateCandidate(
   plan: NormalizedQueryPlan,
   candidate: ProductCandidate,
-  bomQty: number
+  bomQty: number,
+  enrichedSpec?: EnrichedSpec | null
 ): CandidateEvaluation {
   const orderQty = calcOrderQty(bomQty, candidate.packSize)
   const sufficientStock =
@@ -162,6 +225,18 @@ export function evaluateCandidate(
     confidence = evaluateIcConfidence(plan, candidate.title)
   } else {
     confidence = evaluateGenericConfidence(plan, candidate.title)
+  }
+
+  if (
+    confidence === 'none' &&
+    plan.kind !== 'passive' &&
+    enrichedSpec &&
+    enrichedSpec.shopQueries.length > 0
+  ) {
+    confidence = evaluateGenericTokens(enrichedSpec.shopQueries[0], candidate.title)
+    if (confidence === 'none' && enrichedSpec.packageName) {
+      confidence = evaluateGenericTokens(enrichedSpec.packageName, candidate.title)
+    }
   }
 
   return { confidence, sufficientStock, orderQty }
@@ -196,8 +271,15 @@ function totalPrice(candidate: ProductCandidate, orderQty: number): number {
 function isBetterExactCandidate(
   candidate: ProductCandidate,
   evaluation: CandidateEvaluation,
-  best: { candidate: ProductCandidate; evaluation: CandidateEvaluation }
+  best: { candidate: ProductCandidate; evaluation: CandidateEvaluation },
+  enrichedSpec?: EnrichedSpec | null
 ): boolean {
+  const candidateSpecScore = scoreEnrichmentMatch(candidate.title, enrichedSpec)
+  const bestSpecScore = scoreEnrichmentMatch(best.candidate.title, enrichedSpec)
+  if (candidateSpecScore !== bestSpecScore) {
+    return candidateSpecScore > bestSpecScore
+  }
+
   const candidatePriced = candidate.priceVnd > 0
   const bestPriced = best.candidate.priceVnd > 0
   if (candidatePriced !== bestPriced) {
@@ -212,14 +294,15 @@ function isBetterExactCandidate(
 function pickBestExact(
   candidates: ProductCandidate[],
   plan: NormalizedQueryPlan,
-  bomQty: number
+  bomQty: number,
+  enrichedSpec?: EnrichedSpec | null
 ): { candidate: ProductCandidate; evaluation: CandidateEvaluation } | null {
   let best: { candidate: ProductCandidate; evaluation: CandidateEvaluation } | null =
     null
   for (const candidate of candidates) {
-    const evaluation = evaluateCandidate(plan, candidate, bomQty)
+    const evaluation = evaluateCandidate(plan, candidate, bomQty, enrichedSpec)
     if (evaluation.confidence !== 'exact' || !evaluation.sufficientStock) continue
-    if (!best || isBetterExactCandidate(candidate, evaluation, best)) {
+    if (!best || isBetterExactCandidate(candidate, evaluation, best, enrichedSpec)) {
       best = { candidate, evaluation }
     }
   }
@@ -227,7 +310,8 @@ function pickBestExact(
 }
 
 function pickBestPreview(
-  items: EvaluatedCandidate[]
+  items: EvaluatedCandidate[],
+  enrichedSpec?: EnrichedSpec | null
 ): EvaluatedCandidate | null {
   if (items.length === 0) return null
   let best = items[0]
@@ -240,6 +324,12 @@ function pickBestPreview(
       continue
     }
     if (currentRank === bestRank) {
+      const currentSpecScore = scoreEnrichmentMatch(current.candidate.title, enrichedSpec)
+      const bestSpecScore = scoreEnrichmentMatch(best.candidate.title, enrichedSpec)
+      if (currentSpecScore !== bestSpecScore) {
+        if (currentSpecScore > bestSpecScore) best = current
+        continue
+      }
       const currentTotal = totalPrice(current.candidate, current.evaluation.orderQty)
       const bestTotal = totalPrice(best.candidate, best.evaluation.orderQty)
       if (currentTotal < bestTotal) {
@@ -250,6 +340,54 @@ function pickBestPreview(
     }
   }
   return best
+}
+
+const RAW_CAD_QUERY_RE =
+  /(?:^|[\s_-])(?:cap_eee|diom\d|indpm\d|fusc\d|jst_sm\d|amass_xt)/i
+
+function isRawCadFootprint(footprint: string): boolean {
+  const trimmed = footprint.trim()
+  if (!trimmed) return false
+  if (RAW_CAD_QUERY_RE.test(trimmed)) return true
+  if (trimmed.includes('_') && /[A-Za-z]/.test(trimmed) && /\d/.test(trimmed)) return true
+  return false
+}
+
+function queryContainsRawCad(query: string, rawFootprint: string): boolean {
+  const cleanQuery = query.trim()
+  if (!cleanQuery) return false
+  if (RAW_CAD_QUERY_RE.test(cleanQuery)) return true
+  if (
+    isRawCadFootprint(rawFootprint) &&
+    cleanQuery.toLowerCase().includes(rawFootprint.trim().toLowerCase())
+  ) {
+    return true
+  }
+  return false
+}
+
+function combineEnrichedQueries(
+  enrichedQueries: string[],
+  planQueries: string[],
+  rawFootprint: string
+): string[] {
+  const seen = new Set<string>()
+  const combined: string[] = []
+  const add = (q: string): void => {
+    const clean = q.trim()
+    if (!clean) return
+    const key = clean.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    combined.push(clean)
+  }
+
+  for (const q of enrichedQueries) add(q)
+  for (const q of planQueries) {
+    if (queryContainsRawCad(q, rawFootprint)) continue
+    add(q)
+  }
+  return combined
 }
 
 function mergeUniqueCandidates(
@@ -270,9 +408,42 @@ export async function matchBomRow(
     search: SearchFn
     priority?: readonly ShopId[]
     learnedMappings?: Record<string, LearnedMapping>
+    enrich?: (row: BomRow) => Promise<EnrichedSpec | null>
   }
 ): Promise<BomRow> {
-  const plan = buildQueryPlan(row)
+  let enrichedSpec: EnrichedSpec | null = row.enrichedSpec ?? null
+  if (deps.enrich) {
+    try {
+      enrichedSpec = await deps.enrich(row)
+    } catch {
+      enrichedSpec = row.enrichedSpec ?? null
+    }
+  }
+
+  const basePlan = buildQueryPlan(row)
+  const hasEnrichedQueries = Boolean(enrichedSpec && enrichedSpec.shopQueries.length > 0)
+  const plan: NormalizedQueryPlan = hasEnrichedQueries
+    ? {
+        ...basePlan,
+        queries: combineEnrichedQueries(
+          enrichedSpec!.shopQueries,
+          basePlan.queries,
+          row.footprint
+        )
+      }
+    : basePlan
+
+  const nextQuery =
+    hasEnrichedQueries &&
+    (!row.query.trim() || queryContainsRawCad(row.query, row.footprint))
+      ? enrichedSpec!.shopQueries[0]
+      : row.query
+
+  const enrichedRowPatch: Partial<BomRow> = {
+    query: nextQuery,
+    ...(enrichedSpec ? { enrichedSpec } : {})
+  }
+
   const priority = deps.priority ?? DEFAULT_SHOP_PRIORITY
   const candidatesByShop: Partial<Record<ShopId, ProductCandidate[]>> = {}
 
@@ -290,7 +461,12 @@ export async function matchBomRow(
         (c) => c.productId === learned.productId
       )
       if (mappedCandidate) {
-        const evalResult = evaluateCandidate(plan, mappedCandidate, row.bomQty)
+        const evalResult = evaluateCandidate(
+          plan,
+          mappedCandidate,
+          row.bomQty,
+          enrichedSpec
+        )
         if (evalResult.sufficientStock) {
           matchedLearned = {
             candidate: mappedCandidate,
@@ -306,6 +482,7 @@ export async function matchBomRow(
     if (matchedLearned) {
       return {
         ...row,
+        ...enrichedRowPatch,
         packSize: matchedLearned.candidate.packSize,
         orderQty: matchedLearned.orderQty,
         matchStatus: 'exact',
@@ -326,7 +503,7 @@ export async function matchBomRow(
         const results = await deps.search(shop, query)
         mergeUniqueCandidates(shopCandidates, seenIds, results)
 
-        if (pickBestExact(shopCandidates, plan, row.bomQty)) {
+        if (pickBestExact(shopCandidates, plan, row.bomQty, enrichedSpec)) {
           break
         }
       }
@@ -334,10 +511,11 @@ export async function matchBomRow(
       candidatesByShop[shop] = shopCandidates
     }
 
-    const exact = pickBestExact(shopCandidates, plan, row.bomQty)
+    const exact = pickBestExact(shopCandidates, plan, row.bomQty, enrichedSpec)
     if (exact) {
       return {
         ...row,
+        ...enrichedRowPatch,
         packSize: exact.candidate.packSize,
         orderQty: exact.evaluation.orderQty,
         matchStatus: 'exact',
@@ -359,16 +537,17 @@ export async function matchBomRow(
     for (const candidate of list) {
       allEvaluated.push({
         candidate,
-        evaluation: evaluateCandidate(plan, candidate, row.bomQty),
+        evaluation: evaluateCandidate(plan, candidate, row.bomQty, enrichedSpec),
         shopIndex
       })
     }
   })
 
-  const bestPreview = pickBestPreview(allEvaluated)
+  const bestPreview = pickBestPreview(allEvaluated, enrichedSpec)
   if (!bestPreview) {
     return {
       ...row,
+      ...enrichedRowPatch,
       packSize: 1,
       orderQty: calcOrderQty(row.bomQty, 1),
       matchStatus: 'unmatched',
@@ -380,6 +559,7 @@ export async function matchBomRow(
 
   return {
     ...row,
+    ...enrichedRowPatch,
     packSize: bestPreview.candidate.packSize,
     orderQty: bestPreview.evaluation.orderQty,
     matchStatus: 'needs_confirmation',

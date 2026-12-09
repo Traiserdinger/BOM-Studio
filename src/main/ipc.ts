@@ -5,6 +5,7 @@ import { getShopAdapter } from '../adapters/index'
 import { buildBomRows, parseBomBuffer } from '../core/bom-parser'
 import { matchBomRow } from '../core/matcher'
 import { ShopRateLimiter } from '../core/rate-limiter'
+import { enrichBomRowSpec } from '../core/spec-enricher'
 import { LocalStore } from '../core/storage'
 import type {
   AppTab,
@@ -13,6 +14,7 @@ import type {
   CartSyncProgress,
   CartSyncReport,
   ColumnMapping,
+  EnrichmentSettings,
   ImportBomResult,
   LearnedMapping,
   ProductCandidate,
@@ -105,13 +107,21 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     (rawRows, mapping) => buildBomRows(rawRows, mapping)
   )
 
+  const enrichRow = (row: BomRow) =>
+    enrichBomRowSpec(row, {
+      settings: store.loadEnrichmentSettings(),
+      cache: store.loadEnrichmentCache(),
+      saveCache: (key, spec) => store.upsertEnrichmentCache(key, spec)
+    })
+
   registerHandle<[BomRow[]], BomRow[]>('bom:searchAll', async (rows) => {
     const learnedMappings = store.loadLearnedMappings()
     return Promise.all(
       rows.map((row) =>
         matchBomRow(row, {
           search: searchWithFallback,
-          learnedMappings
+          learnedMappings,
+          enrich: enrichRow
         })
       )
     )
@@ -121,7 +131,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const learnedMappings = store.loadLearnedMappings()
     return matchBomRow(row, {
       search: searchWithFallback,
-      learnedMappings
+      learnedMappings,
+      enrich: enrichRow
     })
   })
 
@@ -159,6 +170,22 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   registerHandle<[string], void>('store:deleteLearnedMapping', (normalizedKey) => {
     store.deleteLearnedMapping(normalizedKey)
+  })
+
+  registerHandle<[], EnrichmentSettings>('enrichment:getSettings', () =>
+    store.loadEnrichmentSettings()
+  )
+
+  registerHandle<[EnrichmentSettings], EnrichmentSettings>(
+    'enrichment:saveSettings',
+    (settings) => {
+      store.saveEnrichmentSettings(settings)
+      return store.loadEnrichmentSettings()
+    }
+  )
+
+  registerHandle<[], void>('enrichment:clearCache', () => {
+    store.clearEnrichmentCache()
   })
 
   registerHandle<[AppTab], void>('shops:switchTab', (tab) => {

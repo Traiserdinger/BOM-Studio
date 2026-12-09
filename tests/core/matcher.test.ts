@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { evaluateCandidate, matchBomRow, type SearchFn } from '../../src/core/matcher'
 import { buildQueryPlan } from '../../src/core/query-normalizer'
-import type { BomRow, LearnedMapping, ProductCandidate, ShopId } from '../../src/shared/types'
+import type {
+  BomRow,
+  EnrichedSpec,
+  LearnedMapping,
+  ProductCandidate,
+  ShopId
+} from '../../src/shared/types'
 
 function makeRow(overrides: Partial<BomRow> = {}): BomRow {
   return {
@@ -401,5 +407,123 @@ describe('matcher', () => {
     const result = await matchBomRow(row, { search })
     expect(result.matchStatus).toBe('exact')
     expect(result.selectedProduct?.productId).toBe('tg-priced')
+  })
+
+  it('uses enrichedSpec shopQueries, updates raw CAD query, attaches enrichedSpec, and prefers matching SMD/voltage/dimensions', async () => {
+    const row = makeRow({
+      value: '220 uF',
+      footprint: 'cap_eeefk1e221p',
+      query: '220 uF cap_eeefk1e221p',
+      bomQty: 4
+    })
+
+    const enriched: EnrichedSpec = {
+      componentType: 'Tụ nhôm',
+      mounting: 'SMD',
+      value: '220uF',
+      voltage: '25V',
+      dimensions: '8x10.2',
+      shopQueries: [
+        'tụ nhôm SMD 220uF 25V 8x10.2',
+        'tụ nhôm SMD 220uF 25V',
+        '220uF 25V SMD',
+        'tụ nhôm SMD 220uF',
+        '220uF SMD'
+      ],
+      source: 'offline',
+      updatedAt: '2026-12-09T00:00:00.000Z'
+    }
+
+    const thtCheaper = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-tht-16v',
+      title: 'Tụ hóa cắm THT 220uF 16V 6.3x7.7',
+      priceVnd: 500,
+      inStock: true,
+      stockCount: 100,
+      packSize: 1
+    })
+
+    const smdWrongSize = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-smd-16v',
+      title: 'Tụ nhôm dán SMD 220uF 16V 6.3x7.7',
+      priceVnd: 1200,
+      inStock: true,
+      stockCount: 100,
+      packSize: 1
+    })
+
+    const smdExact = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-smd-25v-8x102',
+      title: 'Tụ nhôm dán SMD 220uF 25V 8x10.2mm',
+      priceVnd: 2500,
+      inStock: true,
+      stockCount: 100,
+      packSize: 1
+    })
+
+    const search = vi.fn<SearchFn>(async (shop, query) => {
+      if (shop === 'thegioiic' && query === 'tụ nhôm SMD 220uF 25V 8x10.2') {
+        return [thtCheaper, smdWrongSize, smdExact]
+      }
+      return []
+    })
+
+    const result = await matchBomRow(row, {
+      search,
+      enrich: async () => enriched
+    })
+
+    expect(result.matchStatus).toBe('exact')
+    expect(result.selectedProduct?.productId).toBe('tg-smd-25v-8x102')
+    expect(result.enrichedSpec).toEqual(enriched)
+    expect(result.query).toBe('tụ nhôm SMD 220uF 25V 8x10.2')
+    expect(search.mock.calls.map(([, q]) => q)).toEqual(['tụ nhôm SMD 220uF 25V 8x10.2'])
+  })
+
+  it('does not search raw CAD footprint when enrichedSpec provides shopQueries', async () => {
+    const row = makeRow({
+      footprint: 'JST_SM05B-SRSS-TBLFSN',
+      query: 'JST_SM05B-SRSS-TBLFSN',
+      bomQty: 2
+    })
+
+    const enriched: EnrichedSpec = {
+      componentType: 'Header',
+      mounting: 'SMD',
+      packageName: 'JST SH 1.0mm 5P',
+      shopQueries: ['JST SH 1.0mm 5P SMD', 'JST SH 5P', 'header SH 1.0mm 5P'],
+      source: 'offline',
+      updatedAt: '2026-12-09T00:00:00.000Z'
+    }
+
+    const jstCandidate = makeCandidate({
+      shop: 'thegioiic',
+      productId: 'tg-jst-sh-5p',
+      title: 'Header đực JST SH 1.0mm 5P SMD dán',
+      priceVnd: 1500,
+      inStock: true,
+      stockCount: 50,
+      packSize: 1
+    })
+
+    const search = vi.fn<SearchFn>(async (shop, query) => {
+      if (shop === 'thegioiic' && query === 'JST SH 1.0mm 5P SMD') {
+        return [jstCandidate]
+      }
+      return []
+    })
+
+    const result = await matchBomRow(row, {
+      search,
+      enrich: async () => enriched
+    })
+
+    expect(result.matchStatus).toBe('exact')
+    expect(result.selectedProduct?.productId).toBe('tg-jst-sh-5p')
+    expect(result.query).toBe('JST SH 1.0mm 5P SMD')
+    expect(search.mock.calls.map(([, q]) => q)).not.toContain('JST_SM05B-SRSS-TBLFSN')
   })
 })
