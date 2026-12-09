@@ -213,7 +213,12 @@ export function evaluateCandidate(
   bomQty: number,
   enrichedSpec?: EnrichedSpec | null
 ): CandidateEvaluation {
-  const orderQty = calcOrderQty(bomQty, candidate.packSize)
+  const orderQty = calcOrderQty(
+    bomQty,
+    candidate.packSize,
+    candidate.minOrderQty,
+    candidate.orderStep
+  )
   const sufficientStock =
     candidate.inStock &&
     (candidate.stockCount === null || candidate.stockCount >= orderQty)

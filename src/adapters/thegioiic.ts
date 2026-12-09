@@ -21,6 +21,8 @@ interface TheGioiIcRawProduct {
   prices?: Array<{ price?: number | string; quantity?: number }>
   inventory?: number | null
   image_id?: number | string | null
+  minimum_order_quantity?: number | string | null
+  multiples?: number | string | null
 }
 
 interface JsonLdListItem {
@@ -128,6 +130,11 @@ function parseServerProductCards(chunks: string[]): ProductCandidate[] {
           ? `${FILE_BASE_URL}/upload/large/${raw.image_id}.jpg`
           : undefined
 
+      const rawMin = Number(raw.minimum_order_quantity)
+      const minOrderQty = Number.isFinite(rawMin) && rawMin > 1 ? Math.floor(rawMin) : undefined
+      const rawStep = Number(raw.multiples)
+      const orderStep = Number.isFinite(rawStep) && rawStep > 1 ? Math.floor(rawStep) : undefined
+
       seenIds.add(productId)
       results.push({
         shop: 'thegioiic',
@@ -138,6 +145,8 @@ function parseServerProductCards(chunks: string[]): ProductCandidate[] {
         inStock,
         stockCount,
         packSize: parsePackSize(title),
+        ...(minOrderQty ? { minOrderQty } : {}),
+        ...(orderStep ? { orderStep } : {}),
         ...(imageUrl ? { imageUrl } : {})
       })
     }

@@ -22,6 +22,8 @@ export interface ProductCandidate {
   inStock: boolean
   stockCount: number | null
   packSize: number
+  minOrderQty?: number
+  orderStep?: number
   imageUrl?: string
 }
 

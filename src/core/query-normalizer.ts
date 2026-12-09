@@ -641,9 +641,20 @@ export function parsePackSize(title: string): number {
   return 1
 }
 
-export function calcOrderQty(bomQty: number, packSize: number): number {
+export function calcOrderQty(
+  bomQty: number,
+  packSize: number,
+  minOrderQty = 1,
+  orderStep = 1
+): number {
   if (!Number.isFinite(bomQty) || bomQty <= 0) return 0
   const safePack =
     Number.isFinite(packSize) && packSize >= 1 ? Math.floor(packSize) : 1
-  return Math.ceil(bomQty / safePack)
+  const safeMin =
+    Number.isFinite(minOrderQty) && minOrderQty > 1 ? Math.floor(minOrderQty) : 1
+  const safeStep =
+    Number.isFinite(orderStep) && orderStep > 1 ? Math.floor(orderStep) : 1
+  const baseUnits = Math.ceil(bomQty / safePack)
+  if (baseUnits <= safeMin) return safeMin
+  return safeMin + Math.ceil((baseUnits - safeMin) / safeStep) * safeStep
 }

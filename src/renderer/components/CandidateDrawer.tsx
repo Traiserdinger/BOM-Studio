@@ -175,7 +175,12 @@ export function CandidateDrawer({
                   row.selectedProduct?.shop === candidate.shop &&
                   row.selectedProduct?.productId === candidate.productId &&
                   row.selectedProduct?.variantId === candidate.variantId
-                const calcQty = calcOrderQty(row.bomQty, candidate.packSize)
+                const calcQty = calcOrderQty(
+                  row.bomQty,
+                  candidate.packSize,
+                  candidate.minOrderQty,
+                  candidate.orderStep
+                )
                 const subtotal = candidate.priceVnd * calcQty
                 const enoughStock =
                   candidate.inStock &&
@@ -210,7 +215,14 @@ export function CandidateDrawer({
                         Đơn giá: <strong>{formatVnd(candidate.priceVnd)}</strong>
                       </span>
                       <span>
-                        Quy cách: <strong>{candidate.packSize > 1 ? `${candidate.packSize}/gói` : '1 cái'}</strong>
+                        Quy cách:{' '}
+                        <strong>
+                          {candidate.packSize > 1
+                            ? `${candidate.packSize}/gói`
+                            : candidate.minOrderQty || candidate.orderStep
+                              ? `≥${candidate.minOrderQty ?? 1}${candidate.orderStep && candidate.orderStep > 1 ? ` (+${candidate.orderStep})` : ''}`
+                              : '1 cái'}
+                        </strong>
                       </span>
                       <span>
                         Đặt <strong>{calcQty}</strong> →{' '}

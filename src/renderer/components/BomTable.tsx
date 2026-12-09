@@ -237,8 +237,21 @@ export function BomTable({
                 </td>
 
                 <td className="col-pack tabular-nums">
-                  <span className="pack-label">
-                    {row.packSize > 1 ? `${row.packSize}/gói` : '1'}
+                  <span
+                    className="pack-label"
+                    title={
+                      product?.minOrderQty || product?.orderStep
+                        ? `Tối thiểu ${product.minOrderQty ?? 1}, bội số tăng ${product.orderStep ?? 1}`
+                        : row.packSize > 1
+                          ? `Bán theo gói ${row.packSize} cái`
+                          : 'Bán lẻ từng cái'
+                    }
+                  >
+                    {row.packSize > 1
+                      ? `${row.packSize}/gói`
+                      : product?.minOrderQty || product?.orderStep
+                        ? `≥${product.minOrderQty ?? 1}${product.orderStep && product.orderStep > 1 ? ` (+${product.orderStep})` : ''}`
+                        : '1'}
                   </span>
                 </td>
 

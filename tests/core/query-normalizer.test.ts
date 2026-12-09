@@ -138,6 +138,12 @@ describe('query-normalizer', () => {
     expect(calcOrderQty(10, 0)).toBe(10)
     expect(calcOrderQty(10, -2)).toBe(10)
     expect(calcOrderQty(0, 100)).toBe(0)
+    // TheGioiIC MOQ = 20, step = 10
+    expect(calcOrderQty(7, 1, 20, 10)).toBe(20)
+    expect(calcOrderQty(11, 1, 20, 10)).toBe(20)
+    expect(calcOrderQty(20, 1, 20, 10)).toBe(20)
+    expect(calcOrderQty(21, 1, 20, 10)).toBe(30)
+    expect(calcOrderQty(30, 1, 20, 10)).toBe(30)
   })
 
   it('test_user_edited_query_overrides_stale_structured_fields', () => {

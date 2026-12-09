@@ -349,7 +349,12 @@ export default function App() {
     setRows((prev) =>
       prev.map((r) => {
         if (r.id !== rowId) return r
-        const nextOrderQty = calcOrderQty(bomQty, r.packSize)
+        const nextOrderQty = calcOrderQty(
+          bomQty,
+          r.packSize,
+          r.selectedProduct?.minOrderQty,
+          r.selectedProduct?.orderStep
+        )
         const nextPushStatus =
           r.pushStatus === 'pushed' && nextOrderQty !== r.orderQty
             ? 'modified'
@@ -437,7 +442,12 @@ export default function App() {
       if (!target) return
 
       const nextPackSize = Math.max(1, candidate.packSize)
-      const nextOrderQty = calcOrderQty(target.bomQty, nextPackSize)
+      const nextOrderQty = calcOrderQty(
+        target.bomQty,
+        nextPackSize,
+        candidate.minOrderQty,
+        candidate.orderStep
+      )
       const nextPushStatus = target.pushStatus === 'pushed' ? 'modified' : 'unpushed'
 
       setRows((prev) =>
