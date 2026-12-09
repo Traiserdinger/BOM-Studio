@@ -60,7 +60,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       title: 'Import BOM File',
       properties: ['openFile'],
       filters: [
-        { name: 'BOM Files', extensions: ['csv', 'tsv', 'xlsx', 'xls'] },
+        { name: 'BOM Files', extensions: ['bom', 'csv', 'tsv', 'xlsx', 'xls', 'txt'] },
         { name: 'All Files', extensions: ['*'] }
       ]
     }

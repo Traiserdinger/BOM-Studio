@@ -224,6 +224,26 @@ export function canonicalizePassiveValue(raw: string): string | null {
   return parsePassive(raw)?.canonical ?? null
 }
 
+const IPC_METRIC_TO_IMPERIAL: Record<string, string> = {
+  '0603': '0201',
+  '1005': '0402',
+  '1608': '0603',
+  '2012': '0805',
+  '3216': '1206',
+  '3225': '1210',
+  '5025': '2010',
+  '6332': '2512'
+}
+
+const SAMSUNG_CL_TO_IMPERIAL: Record<string, string> = {
+  CL03: '0201',
+  CL05: '0402',
+  CL10: '0603',
+  CL21: '0805',
+  CL31: '1206',
+  CL32: '1210'
+}
+
 const FOOTPRINT_RULES: Array<{
   regex: RegExp
   normalize: (m: RegExpMatchArray) => string
@@ -238,6 +258,10 @@ const FOOTPRINT_RULES: Array<{
     normalize: (m) => (m[2] ? `SOT-${m[1]}-${m[2]}` : `SOT-${m[1]}`)
   },
   {
+    regex: /(?<![A-Za-z0-9])SOT9[45]P\d+X\d+-(\d+)[A-Z]?(?![A-Za-z0-9])/i,
+    normalize: (m) => `SOT-23-${m[1]}`
+  },
+  {
     regex:
       /(?<![A-Za-z0-9])SOD-?(123|323|523|923)(FL)?(?![A-Za-z0-9])/i,
     normalize: (m) =>
@@ -250,18 +274,32 @@ const FOOTPRINT_RULES: Array<{
   },
   {
     regex:
+      /(?<![A-Za-z0-9])(TSSOP|MSOP|SSOP|SOIC|SOP)\d+P\d+X\d+-(\d+)[A-Z]?(?![A-Za-z0-9])/i,
+    normalize: (m) => `${m[1].toUpperCase()}-${m[2]}`
+  },
+  {
+    regex:
       /(?<![A-Za-z0-9])(LQFP|TQFP|MQFP|QFP|VQFN|WQFN|UFQFN|QFN|TDFN|DFN|WLCSP|BGA)(?:-?(\d+))?(?![A-Za-z0-9])/i,
     normalize: (m) =>
       m[2] ? `${m[1].toUpperCase()}-${m[2]}` : m[1].toUpperCase()
   },
   {
     regex:
-      /(?<![A-Za-z0-9])TO-?(92|126|220|247|252|263)(AB|AC)?(?![A-Za-z0-9])/i,
+      /(?<![A-Za-z0-9])TO-?(92|126|220|247|252|263)(AB|AC)?(?:-\d+L?)?(?![A-Za-z0-9])/i,
     normalize: (m) => `TO-${m[1]}${m[2] ? m[2].toUpperCase() : ''}`
   },
   {
     regex: /(?<![A-Za-z0-9])(D2PAK|DPAK)(?![A-Za-z0-9])/i,
     normalize: (m) => m[1].toUpperCase()
+  },
+  {
+    regex:
+      /(?<![A-Za-z0-9])(?:RESC|CAPC|LEDC|INDC|FUSC)(0603|1005|1608|2012|3216|3225|5025|6332)X\d+[A-Z]?(?![A-Za-z0-9])/i,
+    normalize: (m) => IPC_METRIC_TO_IMPERIAL[m[1]] ?? m[1]
+  },
+  {
+    regex: /(?<![A-Za-z0-9])(CL(?:03|05|10|21|31|32))(?![A-Za-z0-9])/i,
+    normalize: (m) => SAMSUNG_CL_TO_IMPERIAL[m[1].toUpperCase()] ?? m[1].toUpperCase()
   },
   {
     regex:
@@ -488,11 +526,20 @@ export function buildQueryPlan(input: QueryPlanInput): NormalizedQueryPlan {
   const rawQuery = input.query?.trim() || ''
 
   const hasStructuredFields = Boolean(rawName || rawValue || rawFootprint || rawMpn)
+  const cleanFp = rawFootprint ? extractFootprint(rawFootprint) ?? rawFootprint : ''
   const defaultAutoQuery = (
     rawMpn || [rawValue || rawName, rawFootprint].filter(Boolean).join(' ')
   ).trim()
+  const cleanAutoQuery = (
+    rawMpn || [rawValue || rawName, cleanFp].filter(Boolean).join(' ')
+  ).trim()
 
-  if (rawQuery && hasStructuredFields && rawQuery !== defaultAutoQuery) {
+  if (
+    rawQuery &&
+    hasStructuredFields &&
+    rawQuery !== defaultAutoQuery &&
+    rawQuery !== cleanAutoQuery
+  ) {
     return buildQueryPlan({ query: rawQuery })
   }
 

@@ -47,7 +47,7 @@ export function Toolbar({
           onClick={onImportFile}
           disabled={isImporting || isLocked}
         >
-          {isImporting ? 'Đang mở...' : 'Import BOM (.xlsx/.csv)'}
+          {isImporting ? 'Đang mở...' : 'Import BOM (.xlsx/.csv/.bom)'}
         </button>
 
         <button

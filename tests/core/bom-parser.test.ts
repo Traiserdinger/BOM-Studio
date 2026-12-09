@@ -199,4 +199,57 @@ describe('bom-parser', () => {
       expect(row.orderQty).toBe(1)
     }
   })
+
+  it('test_parses_orcad_capture_cis_bom_with_continuations_and_ipc_footprints', () => {
+    const bomText = [
+      '  Revised: Wednesday, November 25, 2026',
+      '          Revision: ',
+      '',
+      'Bill Of Materials       December 9,2026      10:50:03\tPage1',
+      '',
+      'Item\tQuantity\tReference\tPart\tPCB Footprint',
+      '______________________________________________',
+      '',
+      '1\t11\tC1,C3,C4,C5,C6,C7,C8,C9,\t100 nF\tcap_cl05_sam',
+      '\t\tC16,C18,C25',
+      '2\t2\tC2,C33\t10 uF\tcapc1608x90n',
+      '10\t1\tD4\tSMBJ18A\tdiom5336x250n',
+      '23\t2\tR1,R4\t3.3k\tRESC1005X40N',
+      '29\t1\tU3\tRT9193-33GB\tSOT94P279X129-5N'
+    ].join('\r\n')
+
+    const parsed = parseBomBuffer(Buffer.from(bomText, 'utf8'), 'RASPBERRYPI4DRONEHAT.BOM')
+    expect(parsed.needsManualMapping).toBe(false)
+    expect(parsed.detectedMapping).toMatchObject({
+      qtyCol: 'Quantity',
+      designatorCol: 'Reference',
+      valueCol: 'Part',
+      footprintCol: 'PCB Footprint'
+    })
+
+    const rows = buildBomRows(parsed.rawRows, parsed.detectedMapping)
+    expect(rows).toHaveLength(5)
+    expect(rows[0]).toMatchObject({
+      designator: 'C1,C3,C4,C5,C6,C7,C8,C9,C16,C18,C25',
+      value: '100 nF',
+      footprint: 'cap_cl05_sam',
+      query: '100 nF 0402',
+      bomQty: 11
+    })
+    expect(rows[1]).toMatchObject({
+      value: '10 uF',
+      query: '10 uF 0603',
+      bomQty: 2
+    })
+    expect(rows[3]).toMatchObject({
+      value: '3.3k',
+      query: '3.3k 0402',
+      bomQty: 2
+    })
+    expect(rows[4]).toMatchObject({
+      value: 'RT9193-33GB',
+      query: 'RT9193-33GB SOT-23-5',
+      bomQty: 1
+    })
+  })
 })
