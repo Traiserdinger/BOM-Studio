@@ -1,11 +1,24 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BomRow, LearnedMapping, SavedBom } from '../shared/types'
+import type {
+  BomRow,
+  EnrichedSpec,
+  EnrichmentSettings,
+  LearnedMapping,
+  SavedBom
+} from '../shared/types'
 
 const WORKSPACE_FILE = 'workspace.json'
 const SAVED_BOMS_FILE = 'saved-boms.json'
 const LEARNED_MAPPINGS_FILE = 'learned-mappings.json'
+const ENRICHMENT_SETTINGS_FILE = 'enrichment-settings.json'
+const ENRICHMENT_CACHE_FILE = 'enrichment-cache.json'
+
+export const DEFAULT_ENRICHMENT_SETTINGS: EnrichmentSettings = {
+  enableWebLookup: true,
+  geminiApiKey: ''
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -31,6 +44,28 @@ function isSavedBomArray(value: unknown): value is SavedBom[] {
 
 function isLearnedMappingMap(value: unknown): value is Record<string, LearnedMapping> {
   return isRecord(value) && Object.values(value).every(isRecord)
+}
+
+function isEnrichmentSettings(value: unknown): value is EnrichmentSettings {
+  return (
+    isRecord(value) &&
+    typeof value.enableWebLookup === 'boolean' &&
+    typeof value.geminiApiKey === 'string'
+  )
+}
+
+function isEnrichedSpec(value: unknown): value is EnrichedSpec {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.shopQueries) &&
+    value.shopQueries.every((q) => typeof q === 'string') &&
+    (value.source === 'offline' || value.source === 'web' || value.source === 'gemini') &&
+    typeof value.updatedAt === 'string'
+  )
+}
+
+function isEnrichmentCacheMap(value: unknown): value is Record<string, EnrichedSpec> {
+  return isRecord(value) && Object.values(value).every(isEnrichedSpec)
 }
 
 function compareUpdatedAtDesc(a: SavedBom, b: SavedBom): number {
@@ -104,6 +139,39 @@ export class LocalStore {
     const mappings = this.loadLearnedMappings()
     delete mappings[normalizedKey]
     this.writeJsonAtomic(LEARNED_MAPPINGS_FILE, mappings)
+  }
+
+  loadEnrichmentSettings(): EnrichmentSettings {
+    const loaded = this.readJsonSafe(
+      ENRICHMENT_SETTINGS_FILE,
+      DEFAULT_ENRICHMENT_SETTINGS,
+      isEnrichmentSettings
+    )
+    return {
+      enableWebLookup: loaded.enableWebLookup,
+      geminiApiKey: loaded.geminiApiKey
+    }
+  }
+
+  saveEnrichmentSettings(settings: EnrichmentSettings): void {
+    this.writeJsonAtomic(ENRICHMENT_SETTINGS_FILE, {
+      enableWebLookup: settings.enableWebLookup,
+      geminiApiKey: settings.geminiApiKey
+    })
+  }
+
+  loadEnrichmentCache(): Record<string, EnrichedSpec> {
+    return this.readJsonSafe(ENRICHMENT_CACHE_FILE, {}, isEnrichmentCacheMap)
+  }
+
+  upsertEnrichmentCache(key: string, spec: EnrichedSpec): void {
+    const cache = this.loadEnrichmentCache()
+    cache[key] = spec
+    this.writeJsonAtomic(ENRICHMENT_CACHE_FILE, cache)
+  }
+
+  clearEnrichmentCache(): void {
+    this.writeJsonAtomic(ENRICHMENT_CACHE_FILE, {})
   }
 
   private readJsonSafe<T>(

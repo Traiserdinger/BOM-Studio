@@ -6,6 +6,7 @@ import type {
   CartSyncOptions,
   CartSyncProgress,
   ColumnMapping,
+  EnrichmentSettings,
   LearnedMapping,
   ShopId
 } from '../shared/types'
@@ -29,6 +30,10 @@ const bomApi: BomApi = {
     ipcRenderer.invoke('store:upsertLearnedMapping', mapping),
   deleteLearnedMapping: (normalizedKey: string) =>
     ipcRenderer.invoke('store:deleteLearnedMapping', normalizedKey),
+  getEnrichmentSettings: () => ipcRenderer.invoke('enrichment:getSettings'),
+  saveEnrichmentSettings: (settings: EnrichmentSettings) =>
+    ipcRenderer.invoke('enrichment:saveSettings', settings),
+  clearEnrichmentCache: () => ipcRenderer.invoke('enrichment:clearCache'),
   switchTab: (tab: AppTab) => ipcRenderer.invoke('shops:switchTab', tab),
   checkLogins: () => ipcRenderer.invoke('shops:checkLogins'),
   syncCarts: (rows: BomRow[], options: CartSyncOptions) =>

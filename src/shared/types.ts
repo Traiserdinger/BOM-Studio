@@ -25,6 +25,23 @@ export interface ProductCandidate {
   imageUrl?: string
 }
 
+export interface EnrichedSpec {
+  componentType?: string
+  mounting?: 'SMD' | 'THT'
+  value?: string
+  voltage?: string
+  dimensions?: string
+  packageName?: string
+  shopQueries: string[]
+  source: 'offline' | 'web' | 'gemini'
+  updatedAt: string
+}
+
+export interface EnrichmentSettings {
+  enableWebLookup: boolean
+  geminiApiKey: string
+}
+
 export interface BomRow {
   id: string
   designator: string
@@ -42,6 +59,7 @@ export interface BomRow {
   pushStatus: PushStatus
   pushError?: string
   confirmedByUser: boolean
+  enrichedSpec?: EnrichedSpec
 }
 
 export interface ColumnMapping {
@@ -124,6 +142,9 @@ export interface BomApi {
   loadLearnedMappings(): Promise<Record<string, LearnedMapping>>
   upsertLearnedMapping(mapping: LearnedMapping): Promise<void>
   deleteLearnedMapping(normalizedKey: string): Promise<void>
+  getEnrichmentSettings(): Promise<EnrichmentSettings>
+  saveEnrichmentSettings(settings: EnrichmentSettings): Promise<EnrichmentSettings>
+  clearEnrichmentCache(): Promise<void>
   switchTab(tab: AppTab): Promise<void>
   checkLogins(): Promise<ShopLoginStatus>
   syncCarts(

@@ -2,8 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LocalStore } from '../../src/core/storage'
-import type { BomRow, LearnedMapping, ProductCandidate } from '../../src/shared/types'
+import { DEFAULT_ENRICHMENT_SETTINGS, LocalStore } from '../../src/core/storage'
+import type {
+  BomRow,
+  EnrichedSpec,
+  EnrichmentSettings,
+  LearnedMapping,
+  ProductCandidate
+} from '../../src/shared/types'
 
 function makeCandidate(overrides: Partial<ProductCandidate> = {}): ProductCandidate {
   return {
@@ -188,5 +194,82 @@ describe('LocalStore', () => {
     expect(store.loadWorkspace()).toEqual([])
     expect(store.listSavedBoms()).toEqual([])
     expect(store.loadLearnedMappings()).toEqual({})
+  })
+
+  it('test_saves_and_loads_enrichment_settings_with_defaults_and_corrupt_recovery', () => {
+    const store = new LocalStore(tempDir)
+    expect(DEFAULT_ENRICHMENT_SETTINGS).toEqual({
+      enableWebLookup: true,
+      geminiApiKey: ''
+    })
+    expect(store.loadEnrichmentSettings()).toEqual(DEFAULT_ENRICHMENT_SETTINGS)
+
+    const updated: EnrichmentSettings = {
+      enableWebLookup: false,
+      geminiApiKey: 'test-key-123'
+    }
+    store.saveEnrichmentSettings(updated)
+    expect(new LocalStore(tempDir).loadEnrichmentSettings()).toEqual(updated)
+
+    fs.writeFileSync(path.join(tempDir, 'enrichment-settings.json'), '{invalid json', 'utf8')
+    expect(() => store.loadEnrichmentSettings()).not.toThrow()
+    expect(store.loadEnrichmentSettings()).toEqual(DEFAULT_ENRICHMENT_SETTINGS)
+
+    fs.writeFileSync(
+      path.join(tempDir, 'enrichment-settings.json'),
+      JSON.stringify({ enableWebLookup: 'yes', geminiApiKey: 42 }),
+      'utf8'
+    )
+    expect(store.loadEnrichmentSettings()).toEqual(DEFAULT_ENRICHMENT_SETTINGS)
+  })
+
+  it('test_upserts_and_clears_enrichment_cache', () => {
+    const store = new LocalStore(tempDir)
+    expect(store.loadEnrichmentCache()).toEqual({})
+
+    const specA: EnrichedSpec = {
+      componentType: 'capacitor',
+      mounting: 'SMD',
+      value: '100nF',
+      voltage: '50V',
+      packageName: '0402',
+      shopQueries: ['tu dan 0402 100nf 50v', '100nf 0402'],
+      source: 'offline',
+      updatedAt: '2026-12-09T10:00:00.000Z'
+    }
+    const specB: EnrichedSpec = {
+      componentType: 'ic',
+      mounting: 'SMD',
+      packageName: 'SOIC-8',
+      shopQueries: ['ne555 soic-8'],
+      source: 'web',
+      updatedAt: '2026-12-09T10:05:00.000Z'
+    }
+
+    store.upsertEnrichmentCache('mpn:cl05b104ko5nnnc', specA)
+    store.upsertEnrichmentCache('mpn:ne555dr', specB)
+    expect(new LocalStore(tempDir).loadEnrichmentCache()).toEqual({
+      'mpn:cl05b104ko5nnnc': specA,
+      'mpn:ne555dr': specB
+    })
+
+    const specAUpdated: EnrichedSpec = {
+      ...specA,
+      source: 'gemini',
+      updatedAt: '2026-12-09T10:10:00.000Z'
+    }
+    store.upsertEnrichmentCache('mpn:cl05b104ko5nnnc', specAUpdated)
+    expect(new LocalStore(tempDir).loadEnrichmentCache()['mpn:cl05b104ko5nnnc']).toEqual(
+      specAUpdated
+    )
+
+    store.clearEnrichmentCache()
+    expect(new LocalStore(tempDir).loadEnrichmentCache()).toEqual({})
+
+    fs.writeFileSync(path.join(tempDir, 'enrichment-cache.json'), '{broken', 'utf8')
+    expect(store.loadEnrichmentCache()).toEqual({})
+
+    fs.writeFileSync(path.join(tempDir, 'enrichment-cache.json'), '["bad-shape"]', 'utf8')
+    expect(store.loadEnrichmentCache()).toEqual({})
   })
 })
