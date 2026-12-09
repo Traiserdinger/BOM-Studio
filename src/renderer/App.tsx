@@ -56,6 +56,16 @@ function reconcileMatchedRow(existing: BomRow, matched: BomRow): BomRow {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark') {
+      return 'dark'
+    }
+    try {
+      return localStorage.getItem('bomapp-theme') === 'dark' ? 'dark' : 'light'
+    } catch {
+      return 'light'
+    }
+  })
   const [activeTab, setActiveTab] = useState<AppTab>('bom')
   const [rows, setRows] = useState<BomRow[]>([])
   const [loginStatus, setLoginStatus] = useState<ShopLoginStatus>(INITIAL_LOGIN_STATUS)
@@ -77,6 +87,19 @@ export default function App() {
   const latestRowsRef = useRef<BomRow[]>(rows)
   const pendingSaveTimerRef = useRef<number | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem('bomapp-theme', theme)
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }, [theme])
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  }, [])
 
   const showToast = useCallback((type: ToastMessage['type'], message: string) => {
     setToast({ type, message })
@@ -546,8 +569,10 @@ export default function App() {
         rows={rows}
         loginStatus={loginStatus}
         isCheckingLogins={isCheckingLogins}
+        theme={theme}
         onSwitchTab={(tab) => void handleSwitchTab(tab)}
         onCheckLogins={() => void handleCheckLogins()}
+        onToggleTheme={handleToggleTheme}
       />
 
       {activeTab === 'bom' ? (
