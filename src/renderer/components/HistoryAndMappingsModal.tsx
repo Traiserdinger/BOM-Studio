@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BomRow, LearnedMapping, SavedBom } from '../../shared/types'
 import { formatDateTime, SHOP_META } from '../utils'
 
@@ -8,7 +8,7 @@ interface HistoryAndMappingsModalProps {
   onLoadSavedBom: (bom: SavedBom, refreshPrices: boolean) => void
 }
 
-type ModalTab = 'history' | 'mappings'
+type ModalTab = 'history' | 'mappings' | 'settings'
 
 export function HistoryAndMappingsModal({
   currentRows,
@@ -21,21 +21,42 @@ export function HistoryAndMappingsModal({
   const [loading, setLoading] = useState(true)
   const [saveName, setSaveName] = useState('')
   const [saving, setSaving] = useState(false)
+  const [enableWebLookup, setEnableWebLookup] = useState(true)
+  const [geminiApiKey, setGeminiApiKey] = useState('')
+  const [showGeminiKey, setShowGeminiKey] = useState(false)
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [clearingCache, setClearingCache] = useState(false)
+  const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const feedbackTimerRef = useRef<number | null>(null)
+
+  const showSettingsFeedback = (message: string): void => {
+    setSettingsFeedback(message)
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current)
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setSettingsFeedback(null)
+      feedbackTimerRef.current = null
+    }, 3500)
+  }
 
   const fetchData = async (): Promise<void> => {
     setLoading(true)
     setError(null)
     try {
-      const [boms, learnedMap] = await Promise.all([
+      const [boms, learnedMap, enrichmentSettings] = await Promise.all([
         window.bomApi.listSavedBoms(),
-        window.bomApi.loadLearnedMappings()
+        window.bomApi.loadLearnedMappings(),
+        window.bomApi.getEnrichmentSettings()
       ])
       setSavedBoms(boms)
       const list = Object.values(learnedMap).sort((a, b) =>
         b.updatedAt.localeCompare(a.updatedAt)
       )
       setMappings(list)
+      setEnableWebLookup(enrichmentSettings.enableWebLookup)
+      setGeminiApiKey(enrichmentSettings.geminiApiKey)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu lưu trữ')
     } finally {
@@ -45,6 +66,11 @@ export function HistoryAndMappingsModal({
 
   useEffect(() => {
     void fetchData()
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current)
+      }
+    }
   }, [])
 
   const handleSaveCurrentBom = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -79,6 +105,38 @@ export function HistoryAndMappingsModal({
       setMappings((prev) => prev.filter((item) => item.normalizedKey !== normalizedKey))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xóa mapping')
+    }
+  }
+
+  const handleSaveSettings = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    setSavingSettings(true)
+    setError(null)
+    try {
+      const saved = await window.bomApi.saveEnrichmentSettings({
+        enableWebLookup,
+        geminiApiKey: geminiApiKey.trim()
+      })
+      setEnableWebLookup(saved.enableWebLookup)
+      setGeminiApiKey(saved.geminiApiKey)
+      showSettingsFeedback('Đã lưu cài đặt tra cứu.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu cài đặt tra cứu')
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
+  const handleClearEnrichmentCache = async (): Promise<void> => {
+    setClearingCache(true)
+    setError(null)
+    try {
+      await window.bomApi.clearEnrichmentCache()
+      showSettingsFeedback('Đã xóa cache tra cứu MPN.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa cache tra cứu MPN')
+    } finally {
+      setClearingCache(false)
     }
   }
 
@@ -123,6 +181,15 @@ export function HistoryAndMappingsModal({
             onClick={() => setActiveTab('mappings')}
           >
             Mapping đã học ({mappings.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'settings'}
+            className={`modal-tab ${activeTab === 'settings' ? 'modal-tab--active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            Cài đặt tra cứu
           </button>
         </div>
 
@@ -194,7 +261,7 @@ export function HistoryAndMappingsModal({
                 </div>
               )}
             </div>
-          ) : (
+          ) : activeTab === 'mappings' ? (
             <div className="mappings-tab">
               {loading ? (
                 <div className="modal__empty">Đang tải danh sách mapping...</div>
@@ -244,6 +311,75 @@ export function HistoryAndMappingsModal({
                 </table>
               )}
             </div>
+          ) : (
+            <form
+              className="settings-tab"
+              onSubmit={(e) => void handleSaveSettings(e)}
+            >
+              {settingsFeedback && (
+                <div className="alert alert--success" role="status">
+                  {settingsFeedback}
+                </div>
+              )}
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={enableWebLookup}
+                  disabled={loading || savingSettings}
+                  onChange={(e) => setEnableWebLookup(e.target.checked)}
+                />
+                <span>Tự động tra cứu web công khai (khi thiếu kích thước/điện áp)</span>
+              </label>
+
+              <div className="form-field">
+                <label className="form-field__label" htmlFor="gemini-api-key-input">
+                  Gemini API Key (tùy chọn — giúp dịch mã MPN/connector khó chuẩn hơn)
+                </label>
+                <div className="settings-secret-row">
+                  <input
+                    id="gemini-api-key-input"
+                    type={showGeminiKey ? 'text' : 'password'}
+                    className="input"
+                    placeholder="AIza..."
+                    value={geminiApiKey}
+                    disabled={loading || savingSettings}
+                    onChange={(e) => setGeminiApiKey(e.target.value)}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm"
+                    onClick={() => setShowGeminiKey((prev) => !prev)}
+                    disabled={loading || savingSettings}
+                  >
+                    {showGeminiKey ? 'Ẩn' : 'Hiện'}
+                  </button>
+                </div>
+                <span className="form-field__hint">
+                  Key được lưu cục bộ trên máy. Nếu để trống, ứng dụng ưu tiên bộ giải mã
+                  offline và tra cứu web công khai (khi bật).
+                </span>
+              </div>
+
+              <div className="settings-actions">
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={loading || savingSettings || clearingCache}
+                >
+                  {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--outline"
+                  onClick={() => void handleClearEnrichmentCache()}
+                  disabled={loading || savingSettings || clearingCache}
+                >
+                  {clearingCache ? 'Đang xóa cache...' : 'Xóa cache tra cứu MPN'}
+                </button>
+              </div>
+            </form>
           )}
         </div>
       </div>

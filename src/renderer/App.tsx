@@ -49,6 +49,8 @@ function reconcileMatchedRow(existing: BomRow, matched: BomRow): BomRow {
 
   return {
     ...matched,
+    query: matched.query,
+    enrichedSpec: matched.enrichedSpec ?? existing.enrichedSpec,
     pushStatus: changedWhilePushed ? 'modified' : existing.pushStatus
   }
 }

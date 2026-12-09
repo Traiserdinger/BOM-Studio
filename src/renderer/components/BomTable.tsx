@@ -1,6 +1,27 @@
 import { useEffect, useState } from 'react'
-import type { BomRow } from '../../shared/types'
+import type { BomRow, EnrichedSpec } from '../../shared/types'
 import { formatVnd, MATCH_STATUS_LABEL, PUSH_STATUS_LABEL, SHOP_META } from '../utils'
+
+const ENRICHMENT_SOURCE_LABEL: Record<EnrichedSpec['source'], string> = {
+  offline: 'Offline',
+  web: 'Web',
+  gemini: 'Gemini'
+}
+
+function getSpecAttributeChips(spec: EnrichedSpec): string[] {
+  const raw = [spec.mounting, spec.voltage, spec.dimensions, spec.packageName]
+  const seen = new Set<string>()
+  const chips: string[] = []
+  for (const item of raw) {
+    const clean = item?.trim()
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    chips.push(clean)
+  }
+  return chips
+}
 
 interface QtyInputProps {
   value: number
@@ -127,6 +148,7 @@ export function BomTable({
             const inputSubparts = [row.value, row.footprint, row.mpn]
               .map((part) => part.trim())
               .filter(Boolean)
+            const specChips = row.enrichedSpec ? getSpecAttributeChips(row.enrichedSpec) : []
 
             return (
               <tr
@@ -156,6 +178,23 @@ export function BomTable({
                         {inputSubparts.join(' · ')}
                       </div>
                     )}
+                    {row.enrichedSpec && (
+                      <div
+                        className="spec-chips"
+                        title={`Thông số tra cứu (${ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]})`}
+                      >
+                        {specChips.map((chip) => (
+                          <span key={chip} className="spec-chip">
+                            {chip}
+                          </span>
+                        ))}
+                        <span
+                          className={`spec-chip spec-chip--source spec-chip--source-${row.enrichedSpec.source}`}
+                        >
+                          {ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </td>
 
@@ -163,8 +202,9 @@ export function BomTable({
                   <div className="query-cell">
                     <input
                       type="text"
-                      className="input input--table"
+                      className="input input--table query-cell__input"
                       value={row.query}
+                      title={row.query}
                       disabled={isTableLocked || isSearching}
                       onChange={(e) => onQueryChange(row.id, e.target.value)}
                       onKeyDown={(e) => {
