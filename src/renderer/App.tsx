@@ -1,0 +1,598 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { buildQueryPlan, calcOrderQty } from '../core/query-normalizer'
+import type {
+  AppTab,
+  BomRow,
+  CartSyncProgress,
+  CartSyncReport,
+  ColumnMapping,
+  LearnedMapping,
+  ProductCandidate,
+  SavedBom,
+  ShopId,
+  ShopLoginStatus
+} from '../shared/types'
+import { BomTable } from './components/BomTable'
+import { CandidateDrawer } from './components/CandidateDrawer'
+import { CartSummaryPanel } from './components/CartSummaryPanel'
+import { ColumnMappingModal } from './components/ColumnMappingModal'
+import { HistoryAndMappingsModal } from './components/HistoryAndMappingsModal'
+import { Toolbar } from './components/Toolbar'
+import { TopTabBar } from './components/TopTabBar'
+import { createManualBomRow, SHOP_META } from './utils'
+
+interface PendingMappingImport {
+  fileName: string
+  headers: string[]
+  rawRows: Record<string, string>[]
+  detectedMapping?: ColumnMapping
+}
+
+interface ToastMessage {
+  type: 'info' | 'success' | 'error'
+  message: string
+}
+
+const INITIAL_LOGIN_STATUS: ShopLoginStatus = {
+  thegioiic: false,
+  icdayroi: false,
+  tuyetnga: false
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>('bom')
+  const [rows, setRows] = useState<BomRow[]>([])
+  const [loginStatus, setLoginStatus] = useState<ShopLoginStatus>(INITIAL_LOGIN_STATUS)
+  const [isCheckingLogins, setIsCheckingLogins] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
+  const [isApplyingMapping, setIsApplyingMapping] = useState(false)
+  const [isSearchingAll, setIsSearchingAll] = useState(false)
+  const [searchingRowIds, setSearchingRowIds] = useState<Set<string>>(() => new Set())
+  const [drawerRowId, setDrawerRowId] = useState<string | null>(null)
+  const [pendingMapping, setPendingMapping] = useState<PendingMappingImport | null>(null)
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
+  const [clearExistingCart, setClearExistingCart] = useState(false)
+  const [isSyncingCarts, setIsSyncingCarts] = useState(false)
+  const [cartProgress, setCartProgress] = useState<CartSyncProgress | null>(null)
+  const [lastSyncReport, setLastSyncReport] = useState<CartSyncReport | null>(null)
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+
+  const workspaceLoadedRef = useRef(false)
+  const toastTimerRef = useRef<number | null>(null)
+
+  const showToast = useCallback((type: ToastMessage['type'], message: string) => {
+    setToast({ type, message })
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 4000)
+  }, [])
+
+  const handleCheckLogins = useCallback(async () => {
+    setIsCheckingLogins(true)
+    try {
+      const status = await window.bomApi.checkLogins()
+      setLoginStatus(status)
+    } catch {
+      // Keep previous login status on transient error
+    } finally {
+      setIsCheckingLogins(false)
+    }
+  }, [])
+
+  // Initial load: workspace, login statuses, cart progress subscription
+  useEffect(() => {
+    let cancelled = false
+
+    const init = async (): Promise<void> => {
+      try {
+        const savedRows = await window.bomApi.loadWorkspace()
+        if (!cancelled) {
+          setRows(savedRows)
+          workspaceLoadedRef.current = true
+        }
+      } catch {
+        if (!cancelled) {
+          workspaceLoadedRef.current = true
+        }
+      }
+      if (!cancelled) {
+        void handleCheckLogins()
+      }
+    }
+
+    void init()
+
+    const unsubscribe = window.bomApi.onCartSyncProgress((progress) => {
+      setCartProgress(progress)
+    })
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [handleCheckLogins])
+
+  // Debounced workspace auto-save
+  useEffect(() => {
+    if (!workspaceLoadedRef.current) return
+    const timer = window.setTimeout(() => {
+      void window.bomApi.saveWorkspace(rows).catch(() => undefined)
+    }, 400)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [rows])
+
+  const handleSwitchTab = useCallback(async (tab: AppTab) => {
+    setActiveTab(tab)
+    try {
+      await window.bomApi.switchTab(tab)
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Không thể chuyển tab')
+    }
+  }, [showToast])
+
+  const saveLearnedMappingForRow = useCallback(
+    async (row: BomRow, candidate: ProductCandidate) => {
+      try {
+        const plan = buildQueryPlan(row)
+        const mapping: LearnedMapping = {
+          normalizedKey: plan.normalizedKey,
+          shop: candidate.shop,
+          productId: candidate.productId,
+          variantId: candidate.variantId,
+          title: candidate.title,
+          url: candidate.url,
+          packSize: candidate.packSize,
+          updatedAt: new Date().toISOString()
+        }
+        await window.bomApi.upsertLearnedMapping(mapping)
+      } catch {
+        // Non-blocking: selection still applies even if persistence fails
+      }
+    },
+    []
+  )
+
+  const runSearchSingleRow = useCallback(
+    async (targetRow: BomRow) => {
+      setSearchingRowIds((prev) => {
+        const next = new Set(prev)
+        next.add(targetRow.id)
+        return next
+      })
+      try {
+        const matched = await window.bomApi.searchRow(targetRow)
+        setRows((prev) =>
+          prev.map((r) => {
+            if (r.id !== targetRow.id) return r
+            const prevProductId = r.selectedProduct?.productId
+            const nextProductId = matched.selectedProduct?.productId
+            const changedWhilePushed =
+              r.pushStatus === 'pushed' &&
+              (prevProductId !== nextProductId || r.orderQty !== matched.orderQty)
+            return {
+              ...matched,
+              pushStatus: changedWhilePushed ? 'modified' : matched.pushStatus
+            }
+          })
+        )
+      } catch (err) {
+        showToast('error', err instanceof Error ? err.message : 'Tìm kiếm linh kiện thất bại')
+      } finally {
+        setSearchingRowIds((prev) => {
+          const next = new Set(prev)
+          next.delete(targetRow.id)
+          return next
+        })
+      }
+    },
+    [showToast]
+  )
+
+  const handleImportFile = useCallback(async () => {
+    setIsImporting(true)
+    try {
+      const result = await window.bomApi.importFile()
+      if (result.canceled) return
+      if (result.error) {
+        showToast('error', `Lỗi đọc file BOM: ${result.error}`)
+        return
+      }
+      if (result.needsManualMapping && result.headers && result.rawRows) {
+        setPendingMapping({
+          fileName: result.fileName ?? 'BOM',
+          headers: result.headers,
+          rawRows: result.rawRows,
+          detectedMapping: result.detectedMapping
+        })
+        return
+      }
+      const importedRows = result.rows ?? []
+      setRows(importedRows)
+      setDrawerRowId(null)
+      setLastSyncReport(null)
+      showToast(
+        'success',
+        `Đã nhập ${importedRows.length} dòng từ ${result.fileName ?? 'file BOM'}`
+      )
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Không thể mở file BOM')
+    } finally {
+      setIsImporting(false)
+    }
+  }, [showToast])
+
+  const handleConfirmColumnMapping = useCallback(
+    async (mapping: ColumnMapping) => {
+      if (!pendingMapping) return
+      setIsApplyingMapping(true)
+      try {
+        const parsedRows = await window.bomApi.parseWithMapping(
+          pendingMapping.rawRows,
+          mapping
+        )
+        setRows(parsedRows)
+        setDrawerRowId(null)
+        setLastSyncReport(null)
+        setPendingMapping(null)
+        showToast(
+          'success',
+          `Đã nhập ${parsedRows.length} dòng từ ${pendingMapping.fileName}`
+        )
+      } catch (err) {
+        showToast('error', err instanceof Error ? err.message : 'Lỗi phân tích cột BOM')
+      } finally {
+        setIsApplyingMapping(false)
+      }
+    },
+    [pendingMapping, showToast]
+  )
+
+  const handleQuickAdd = useCallback(
+    (query: string, qty: number) => {
+      const newRow = createManualBomRow(query, qty)
+      setRows((prev) => [...prev, newRow])
+      void runSearchSingleRow(newRow)
+    },
+    [runSearchSingleRow]
+  )
+
+  const runSearchAllRows = useCallback(
+    async (targetRows: BomRow[]) => {
+      if (targetRows.length === 0) return
+      setIsSearchingAll(true)
+      try {
+        const updated = await window.bomApi.searchAll(targetRows)
+        setRows(updated)
+        const exactCount = updated.filter((r) => r.matchStatus === 'exact').length
+        const confirmCount = updated.filter(
+          (r) => r.matchStatus === 'needs_confirmation'
+        ).length
+        showToast(
+          'info',
+          `Tìm xong ${updated.length} dòng: ${exactCount} khớp chắc chắn, ${confirmCount} cần xác nhận`
+        )
+      } catch (err) {
+        showToast('error', err instanceof Error ? err.message : 'Tìm kiếm toàn bộ BOM thất bại')
+      } finally {
+        setIsSearchingAll(false)
+      }
+    },
+    [showToast]
+  )
+
+  const handleSearchAll = useCallback(() => {
+    void runSearchAllRows(rows)
+  }, [rows, runSearchAllRows])
+
+  const handleSearchRowById = useCallback(
+    (rowId: string) => {
+      const target = rows.find((r) => r.id === rowId)
+      if (!target) return
+      void runSearchSingleRow(target)
+    },
+    [rows, runSearchSingleRow]
+  )
+
+  const handleQueryChange = useCallback((rowId: string, query: string) => {
+    setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, query } : r)))
+  }, [])
+
+  const handleBomQtyChange = useCallback((rowId: string, bomQty: number) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r
+        const nextOrderQty = calcOrderQty(bomQty, r.packSize)
+        const nextPushStatus =
+          r.pushStatus === 'pushed' && nextOrderQty !== r.orderQty
+            ? 'modified'
+            : r.pushStatus
+        return {
+          ...r,
+          bomQty,
+          orderQty: nextOrderQty,
+          pushStatus: nextPushStatus
+        }
+      })
+    )
+  }, [])
+
+  const handleOrderQtyChange = useCallback((rowId: string, orderQty: number) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r
+        const nextPushStatus =
+          r.pushStatus === 'pushed' && orderQty !== r.orderQty ? 'modified' : r.pushStatus
+        return {
+          ...r,
+          orderQty,
+          pushStatus: nextPushStatus
+        }
+      })
+    )
+  }, [])
+
+  const handleConfirmRow = useCallback(
+    (rowId: string) => {
+      const target = rows.find((r) => r.id === rowId)
+      if (!target || !target.selectedProduct) return
+      const candidate = target.selectedProduct
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === rowId
+            ? {
+                ...r,
+                confirmedByUser: true,
+                matchStatus: 'exact'
+              }
+            : r
+        )
+      )
+      void saveLearnedMappingForRow(target, candidate)
+    },
+    [rows, saveLearnedMappingForRow]
+  )
+
+  const handleDeleteRow = useCallback((rowId: string) => {
+    setRows((prev) => prev.filter((r) => r.id !== rowId))
+    setDrawerRowId((prev) => (prev === rowId ? null : prev))
+  }, [])
+
+  const handleClearAll = useCallback(() => {
+    setRows([])
+    setDrawerRowId(null)
+    setLastSyncReport(null)
+  }, [])
+
+  const handleSearchShopCandidates = useCallback(
+    async (rowId: string, shop: ShopId, query: string) => {
+      const results = await window.bomApi.searchShopCandidates(query, shop)
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === rowId
+            ? {
+                ...r,
+                candidatesByShop: {
+                  ...r.candidatesByShop,
+                  [shop]: results
+                }
+              }
+            : r
+        )
+      )
+    },
+    []
+  )
+
+  const handleSelectCandidate = useCallback(
+    (rowId: string, candidate: ProductCandidate) => {
+      const target = rows.find((r) => r.id === rowId)
+      if (!target) return
+
+      const nextPackSize = Math.max(1, candidate.packSize)
+      const nextOrderQty = calcOrderQty(target.bomQty, nextPackSize)
+      const nextPushStatus = target.pushStatus === 'pushed' ? 'modified' : 'unpushed'
+
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === rowId
+            ? {
+                ...r,
+                selectedProduct: candidate,
+                packSize: nextPackSize,
+                orderQty: nextOrderQty,
+                confirmedByUser: true,
+                matchStatus: 'exact',
+                pushStatus: nextPushStatus,
+                pushError: undefined
+              }
+            : r
+        )
+      )
+
+      void saveLearnedMappingForRow(target, candidate)
+    },
+    [rows, saveLearnedMappingForRow]
+  )
+
+  const handleSyncCarts = useCallback(
+    async (shops?: ShopId[]) => {
+      setIsSyncingCarts(true)
+      setCartProgress(null)
+      setLastSyncReport(null)
+      try {
+        const { updatedRows, report } = await window.bomApi.syncCarts(rows, {
+          shops,
+          clearExistingCart
+        })
+        setRows(updatedRows)
+        setLastSyncReport(report)
+
+        // Update login indicator if any shop reported login required
+        if (report.loginRequiredShops.length > 0) {
+          setLoginStatus((prev) => {
+            const next = { ...prev }
+            for (const s of report.loginRequiredShops) {
+              next[s] = false
+            }
+            return next
+          })
+        }
+
+        // If user clicked a single shop's "Đổ giỏ & Mở thanh toán" and it opened checkout, switch to that tab
+        if (
+          shops &&
+          shops.length === 1 &&
+          report.openedCheckoutShops.includes(shops[0])
+        ) {
+          await handleSwitchTab(shops[0])
+        }
+      } catch (err) {
+        showToast('error', err instanceof Error ? err.message : 'Đổ giỏ hàng thất bại')
+      } finally {
+        setIsSyncingCarts(false)
+        setCartProgress(null)
+      }
+    },
+    [rows, clearExistingCart, handleSwitchTab, showToast]
+  )
+
+  const handleLoadSavedBom = useCallback(
+    (bom: SavedBom, refreshPrices: boolean) => {
+      setRows(bom.rows)
+      setIsHistoryOpen(false)
+      setDrawerRowId(null)
+      setLastSyncReport(null)
+      showToast('success', `Đã mở BOM "${bom.name}" (${bom.rows.length} mục)`)
+      if (refreshPrices && bom.rows.length > 0) {
+        void runSearchAllRows(bom.rows)
+      }
+    },
+    [runSearchAllRows, showToast]
+  )
+
+  const drawerRow = useMemo(
+    () => (drawerRowId ? rows.find((r) => r.id === drawerRowId) ?? null : null),
+    [drawerRowId, rows]
+  )
+
+  return (
+    <div className="app-shell">
+      <TopTabBar
+        activeTab={activeTab}
+        rows={rows}
+        loginStatus={loginStatus}
+        isCheckingLogins={isCheckingLogins}
+        onSwitchTab={(tab) => void handleSwitchTab(tab)}
+        onCheckLogins={() => void handleCheckLogins()}
+      />
+
+      {activeTab === 'bom' ? (
+        <main className="workspace">
+          <Toolbar
+            rowCount={rows.length}
+            isSearchingAll={isSearchingAll}
+            isImporting={isImporting}
+            onImportFile={() => void handleImportFile()}
+            onQuickAdd={handleQuickAdd}
+            onSearchAll={handleSearchAll}
+            onOpenHistory={() => setIsHistoryOpen(true)}
+            onClearAll={handleClearAll}
+          />
+
+          {toast && (
+            <div className={`toast toast--${toast.type}`} role="status">
+              <span>{toast.message}</span>
+              <button
+                type="button"
+                className="btn btn--icon btn--xs"
+                onClick={() => setToast(null)}
+                aria-label="Đóng thông báo"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <div className="workspace__body">
+            <section className="workspace__table-pane" aria-label="Bảng BOM">
+              <BomTable
+                rows={rows}
+                searchingRowIds={searchingRowIds}
+                activeDrawerRowId={drawerRowId}
+                onQueryChange={handleQueryChange}
+                onSearchRow={handleSearchRowById}
+                onBomQtyChange={handleBomQtyChange}
+                onOrderQtyChange={handleOrderQtyChange}
+                onConfirmRow={handleConfirmRow}
+                onOpenDrawer={(id) => setDrawerRowId(id)}
+                onDeleteRow={handleDeleteRow}
+              />
+            </section>
+
+            <CartSummaryPanel
+              rows={rows}
+              loginStatus={loginStatus}
+              clearExistingCart={clearExistingCart}
+              isSyncing={isSyncingCarts}
+              progress={cartProgress}
+              lastReport={lastSyncReport}
+              onToggleClearExisting={setClearExistingCart}
+              onSyncCarts={(shops) => void handleSyncCarts(shops)}
+              onSwitchTab={(tab) => void handleSwitchTab(tab)}
+              onDismissReport={() => setLastSyncReport(null)}
+            />
+          </div>
+        </main>
+      ) : (
+        <main className="shop-view-placeholder" aria-live="polite">
+          <div className="shop-view-placeholder__card">
+            <strong>{SHOP_META[activeTab].fullName}</strong>
+            <p>
+              Đang hiển thị trình duyệt nhúng cho <code>{SHOP_META[activeTab].domain}</code>.
+              Bạn có thể đăng nhập hoặc kiểm tra giỏ hàng trực tiếp tại đây, sau đó nhấn{' '}
+              <strong>Kiểm tra đăng nhập</strong> ở góc trên bên phải.
+            </p>
+          </div>
+        </main>
+      )}
+
+      {activeTab === 'bom' && (
+        <CandidateDrawer
+          row={drawerRow}
+          onClose={() => setDrawerRowId(null)}
+          onSearchShop={handleSearchShopCandidates}
+          onSelectCandidate={handleSelectCandidate}
+        />
+      )}
+
+      {pendingMapping && (
+        <ColumnMappingModal
+          fileName={pendingMapping.fileName}
+          headers={pendingMapping.headers}
+          rawRows={pendingMapping.rawRows}
+          initialMapping={pendingMapping.detectedMapping}
+          isSubmitting={isApplyingMapping}
+          onConfirm={(mapping) => void handleConfirmColumnMapping(mapping)}
+          onCancel={() => setPendingMapping(null)}
+        />
+      )}
+
+      {isHistoryOpen && (
+        <HistoryAndMappingsModal
+          currentRows={rows}
+          onClose={() => setIsHistoryOpen(false)}
+          onLoadSavedBom={handleLoadSavedBom}
+        />
+      )}
+    </div>
+  )
+}

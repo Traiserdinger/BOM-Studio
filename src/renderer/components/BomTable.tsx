@@ -1,0 +1,275 @@
+import type { BomRow } from '../../shared/types'
+import { formatVnd, MATCH_STATUS_LABEL, PUSH_STATUS_LABEL, SHOP_META } from '../utils'
+
+interface BomTableProps {
+  rows: BomRow[]
+  searchingRowIds: ReadonlySet<string>
+  activeDrawerRowId: string | null
+  onQueryChange: (rowId: string, query: string) => void
+  onSearchRow: (rowId: string) => void
+  onBomQtyChange: (rowId: string, bomQty: number) => void
+  onOrderQtyChange: (rowId: string, orderQty: number) => void
+  onConfirmRow: (rowId: string) => void
+  onOpenDrawer: (rowId: string) => void
+  onDeleteRow: (rowId: string) => void
+}
+
+export function BomTable({
+  rows,
+  searchingRowIds,
+  activeDrawerRowId,
+  onQueryChange,
+  onSearchRow,
+  onBomQtyChange,
+  onOrderQtyChange,
+  onConfirmRow,
+  onOpenDrawer,
+  onDeleteRow
+}: BomTableProps) {
+  if (rows.length === 0) {
+    return (
+      <div className="empty-state">
+        <div className="empty-state__title">Chưa có linh kiện nào trong bảng BOM</div>
+        <p className="empty-state__desc">
+          Nhấn <strong>Import BOM (.xlsx/.csv)</strong> để nạp file BOM từ Altium, KiCad, EasyEDA
+          hoặc nhập nhanh linh kiện vào ô phía trên (VD: <code>100nf 0402</code>,{' '}
+          <code>SMBJ15A</code>).
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="bom-table-wrapper">
+      <table className="bom-table">
+        <thead>
+          <tr>
+            <th className="col-idx">#</th>
+            <th className="col-input">Đầu vào BOM</th>
+            <th className="col-query">Từ khóa tìm</th>
+            <th className="col-num">SL BOM</th>
+            <th className="col-pack">Quy cách</th>
+            <th className="col-num">SL đặt</th>
+            <th className="col-product">Shop &amp; Sản phẩm chọn</th>
+            <th className="col-match">Trạng thái khớp</th>
+            <th className="col-push">Giỏ web</th>
+            <th className="col-del" aria-label="Xóa" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, idx) => {
+            const isSearching = searchingRowIds.has(row.id)
+            const isSelectedForDrawer = activeDrawerRowId === row.id
+            const product = row.selectedProduct
+            const lineTotal = product ? product.priceVnd * row.orderQty : 0
+            const inputSubparts = [row.value, row.footprint, row.mpn]
+              .map((part) => part.trim())
+              .filter(Boolean)
+
+            return (
+              <tr
+                key={row.id}
+                className={`bom-row ${isSelectedForDrawer ? 'bom-row--active' : ''} ${
+                  row.matchStatus === 'needs_confirmation'
+                    ? 'bom-row--warn'
+                    : row.matchStatus === 'unmatched'
+                      ? 'bom-row--error'
+                      : ''
+                }`}
+              >
+                <td className="col-idx tabular-nums">{idx + 1}</td>
+
+                <td className="col-input">
+                  <div className="bom-input-cell">
+                    {row.designator && (
+                      <span className="designator-pill" title={row.designator}>
+                        {row.designator}
+                      </span>
+                    )}
+                    <div className="bom-input-cell__name" title={row.rawName || row.query}>
+                      {row.rawName || row.query}
+                    </div>
+                    {inputSubparts.length > 0 && (
+                      <div className="bom-input-cell__meta">
+                        {inputSubparts.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                </td>
+
+                <td className="col-query">
+                  <div className="query-cell">
+                    <input
+                      type="text"
+                      className="input input--table"
+                      value={row.query}
+                      onChange={(e) => onQueryChange(row.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          onSearchRow(row.id)
+                        }
+                      }}
+                      aria-label={`Từ khóa tìm dòng ${idx + 1}`}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--icon"
+                      onClick={() => onSearchRow(row.id)}
+                      disabled={isSearching || !row.query.trim()}
+                      title="Tìm lại dòng này"
+                    >
+                      {isSearching ? '…' : 'Tìm'}
+                    </button>
+                  </div>
+                </td>
+
+                <td className="col-num">
+                  <input
+                    type="number"
+                    className="input input--table input--num tabular-nums"
+                    min={1}
+                    step={1}
+                    value={row.bomQty}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10)
+                      if (Number.isFinite(val) && val >= 1) {
+                        onBomQtyChange(row.id, val)
+                      }
+                    }}
+                    aria-label={`SL BOM dòng ${idx + 1}`}
+                  />
+                </td>
+
+                <td className="col-pack tabular-nums">
+                  <span className="pack-label">
+                    {row.packSize > 1 ? `${row.packSize}/gói` : '1'}
+                  </span>
+                </td>
+
+                <td className="col-num">
+                  <input
+                    type="number"
+                    className="input input--table input--num tabular-nums"
+                    min={1}
+                    step={1}
+                    value={row.orderQty}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10)
+                      if (Number.isFinite(val) && val >= 1) {
+                        onOrderQtyChange(row.id, val)
+                      }
+                    }}
+                    aria-label={`SL đặt dòng ${idx + 1}`}
+                  />
+                </td>
+
+                <td className="col-product">
+                  {product ? (
+                    <div
+                      className="product-cell product-cell--clickable"
+                      onClick={() => onOpenDrawer(row.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onOpenDrawer(row.id)
+                        }
+                      }}
+                    >
+                      <div className="product-cell__header">
+                        <span className={`shop-badge shop-badge--${product.shop}`}>
+                          {SHOP_META[product.shop].shortName}
+                        </span>
+                        <span
+                          className={`stock-tag ${
+                            product.inStock ? 'stock-tag--in' : 'stock-tag--out'
+                          }`}
+                        >
+                          {product.inStock
+                            ? product.stockCount !== null
+                              ? `Còn ${product.stockCount}`
+                              : 'Còn hàng'
+                            : 'Hết hàng'}
+                        </span>
+                        <span className="product-cell__price tabular-nums">
+                          {formatVnd(product.priceVnd)}
+                        </span>
+                      </div>
+                      <div className="product-cell__title" title={product.title}>
+                        {product.title}
+                      </div>
+                      <div className="product-cell__footer">
+                        <span className="product-cell__subtotal tabular-nums">
+                          Thành tiền: <strong>{formatVnd(lineTotal)}</strong>
+                        </span>
+                        <span className="product-cell__action">Chọn / So sánh</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="product-cell product-cell--empty">
+                      <span className="text-muted">
+                        {isSearching ? 'Đang tìm kiếm...' : 'Chưa chọn sản phẩm'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--outline btn--xs"
+                        onClick={() => onOpenDrawer(row.id)}
+                      >
+                        Chọn / So sánh
+                      </button>
+                    </div>
+                  )}
+                </td>
+
+                <td className="col-match">
+                  <div className="status-cell">
+                    <span className={`badge badge--match-${row.matchStatus}`}>
+                      {isSearching ? 'Đang tìm...' : MATCH_STATUS_LABEL[row.matchStatus]}
+                    </span>
+                    {row.matchStatus === 'needs_confirmation' && product && (
+                      <button
+                        type="button"
+                        className="btn btn--confirm btn--xs"
+                        onClick={() => onConfirmRow(row.id)}
+                        title="Xác nhận đúng sản phẩm này và lưu vào Mapping đã học"
+                      >
+                        Xác nhận
+                      </button>
+                    )}
+                  </div>
+                </td>
+
+                <td className="col-push">
+                  <div className="status-cell" title={row.pushError || undefined}>
+                    <span className={`badge badge--push-${row.pushStatus}`}>
+                      {PUSH_STATUS_LABEL[row.pushStatus]}
+                    </span>
+                    {row.pushStatus === 'failed' && row.pushError && (
+                      <span className="push-error-text" title={row.pushError}>
+                        {row.pushError}
+                      </span>
+                    )}
+                  </div>
+                </td>
+
+                <td className="col-del">
+                  <button
+                    type="button"
+                    className="btn btn--delete"
+                    onClick={() => onDeleteRow(row.id)}
+                    title="Xóa dòng này"
+                    aria-label={`Xóa dòng ${idx + 1}`}
+                  >
+                    ×
+                  </button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
