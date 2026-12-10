@@ -1,5 +1,5 @@
 import type { BomRow, MatchStatus } from '../../shared/types'
-import { isRowReadyToPush, MATCH_STATUS_LABEL } from '../utils'
+import { MATCH_STATUS_LABEL, passesPushGate } from '../utils'
 
 export type StatusFilter = MatchStatus | 'all'
 
@@ -18,23 +18,23 @@ export function BomStatusStrip({ rows, filter, onFilterChange }: BomStatusStripP
     unmatched: 0,
     pending: 0
   }
-  let readyCount = 0
+  let settledCount = 0
   for (const row of rows) {
     counts[row.matchStatus] += 1
-    if (isRowReadyToPush(row)) readyCount += 1
+    if (passesPushGate(row)) settledCount += 1
   }
   const total = rows.length
-  const allReady = total > 0 && readyCount === total
+  const allSettled = total > 0 && settledCount === total
 
   return (
     <section className="status-strip" aria-label="Tình trạng BOM">
       <div className="status-strip__readout">
         <span className="status-strip__figure tabular-nums">
-          {readyCount}
+          {settledCount}
           <span className="status-strip__of">/{total}</span>
         </span>
         <span className="status-strip__caption">
-          {allReady ? 'Tất cả dòng đã sẵn sàng đổ giỏ' : 'dòng sẵn sàng đổ giỏ'}
+          {allSettled ? 'Mọi dòng đã chốt sản phẩm' : 'dòng đã chốt sản phẩm'}
         </span>
       </div>
 

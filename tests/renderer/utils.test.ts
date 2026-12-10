@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createManualBomRow, formatPackRule, isRowReadyToPush } from '../../src/renderer/utils'
+import {
+  createManualBomRow,
+  formatPackRule,
+  isRowReadyToPush,
+  passesPushGate
+} from '../../src/renderer/utils'
 import type { ProductCandidate } from '../../src/shared/types'
 
 describe('formatPackRule', () => {
@@ -41,5 +46,17 @@ describe('isRowReadyToPush', () => {
   it('accepts exact matches', () => {
     const row = { ...createManualBomRow('100nf', 1), selectedProduct: product, matchStatus: 'exact' as const }
     expect(isRowReadyToPush(row)).toBe(true)
+  })
+
+  it('skips rows already pushed unless the old cart is cleared, like cart-sync', () => {
+    const row = {
+      ...createManualBomRow('100nf', 1),
+      selectedProduct: product,
+      matchStatus: 'exact' as const,
+      pushStatus: 'pushed' as const
+    }
+    expect(isRowReadyToPush(row)).toBe(false)
+    expect(isRowReadyToPush(row, { clearExistingCart: true })).toBe(true)
+    expect(passesPushGate(row)).toBe(true)
   })
 })

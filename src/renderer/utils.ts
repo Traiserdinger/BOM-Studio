@@ -89,9 +89,22 @@ export function createManualBomRow(query: string, qty: number): BomRow {
   }
 }
 
-/** Mirrors the cart-sync gate: only exact matches or user-confirmed rows reach the web cart. */
-export function isRowReadyToPush(row: BomRow): boolean {
+/** Mirrors the cart-sync gate: only exact matches or user-confirmed rows may reach the web cart. */
+export function passesPushGate(row: BomRow): boolean {
   return Boolean(row.selectedProduct) && (row.matchStatus === 'exact' || row.confirmedByUser)
+}
+
+/**
+ * Rows the next cart sync will actually add: past the gate, and not already pushed
+ * (cart-sync skips pushed rows unless the old cart is cleared first).
+ */
+export function isRowReadyToPush(
+  row: BomRow,
+  options: { clearExistingCart?: boolean } = {}
+): boolean {
+  // Options object (not a boolean) so `rows.filter(isRowReadyToPush)` cannot pass the index.
+  const clearExistingCart = typeof options === 'object' && options?.clearExistingCart === true
+  return passesPushGate(row) && (clearExistingCart || row.pushStatus !== 'pushed')
 }
 
 export const SYNC_PROGRESS_LABEL: Record<string, string> = {

@@ -31,6 +31,21 @@ interface PendingMappingImport {
 
 const MAX_TOASTS = 3
 
+/**
+ * Keep at most MAX_TOASTS. Evict plain notices first; errors (which never hide
+ * themselves) and toasts carrying an action such as Undo are dropped last.
+ */
+function capToasts(list: ToastItem[]): ToastItem[] {
+  const next = [...list]
+  while (next.length > MAX_TOASTS) {
+    let victim = next.findIndex((t) => t.type !== 'error' && !t.action)
+    if (victim === -1) victim = next.findIndex((t) => t.type !== 'error')
+    if (victim === -1) victim = 0
+    next.splice(victim, 1)
+  }
+  return next
+}
+
 const INITIAL_LOGIN_STATUS: ShopLoginStatus = {
   thegioiic: false,
   icdayroi: false,
@@ -67,6 +82,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('bom')
   const [rows, setRows] = useState<BomRow[]>([])
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true)
+  // Bumped whenever the table is replaced wholesale (import, open saved BOM, clear).
+  // Resets table-local UI such as the status filter and voids stale Undo actions.
+  const [tableGeneration, setTableGeneration] = useState(0)
+  const tableGenerationRef = useRef(0)
   const [loginStatus, setLoginStatus] = useState<ShopLoginStatus>(INITIAL_LOGIN_STATUS)
   const [isCheckingLogins, setIsCheckingLogins] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
@@ -104,10 +123,17 @@ export default function App() {
     (type: ToastType, message: string, action?: ToastAction) => {
       toastIdRef.current += 1
       const next: ToastItem = { id: toastIdRef.current, type, message, action }
-      setToasts((prev) => [...prev, next].slice(-MAX_TOASTS))
+      setToasts((prev) => capToasts([...prev, next]))
     },
     []
   )
+
+  const startNewTable = useCallback(() => {
+    tableGenerationRef.current += 1
+    setTableGeneration(tableGenerationRef.current)
+    // Undo offers belong to the table that is going away.
+    setToasts((prev) => prev.filter((t) => !t.action))
+  }, [])
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id))
@@ -271,6 +297,7 @@ export default function App() {
         return
       }
       const importedRows = result.rows ?? []
+      startNewTable()
       setRows(importedRows)
       setDrawerRowId(null)
       setLastSyncReport(null)
@@ -283,7 +310,7 @@ export default function App() {
     } finally {
       setIsImporting(false)
     }
-  }, [showToast])
+  }, [showToast, startNewTable])
 
   const handleConfirmColumnMapping = useCallback(
     async (mapping: ColumnMapping) => {
@@ -294,6 +321,7 @@ export default function App() {
           pendingMapping.rawRows,
           mapping
         )
+        startNewTable()
         setRows(parsedRows)
         setDrawerRowId(null)
         setLastSyncReport(null)
@@ -308,8 +336,14 @@ export default function App() {
         setIsApplyingMapping(false)
       }
     },
-    [pendingMapping, showToast]
+    [pendingMapping, showToast, startNewTable]
   )
+
+  const handleCancelColumnMapping = useCallback(() => {
+    // Once parsing has started the result will replace the table; do not pretend to cancel.
+    if (isApplyingMapping) return
+    setPendingMapping(null)
+  }, [isApplyingMapping])
 
   const handleQuickAdd = useCallback(
     (query: string, qty: number) => {
@@ -436,15 +470,18 @@ export default function App() {
       setRows((prev) => prev.filter((r) => r.id !== rowId))
       setDrawerRowId((prev) => (prev === rowId ? null : prev))
       const label = removed.designator || removed.rawName || removed.query
+      const generation = tableGenerationRef.current
       showToast('info', `Đã xóa dòng ${index + 1}${label ? ` (${label})` : ''}.`, {
         label: 'Hoàn tác',
-        onAction: () =>
+        onAction: () => {
+          if (tableGenerationRef.current !== generation) return
           setRows((prev) => {
             if (prev.some((r) => r.id === removed.id)) return prev
             const next = [...prev]
             next.splice(Math.min(index, next.length), 0, removed)
             return next
           })
+        }
       })
     },
     [rows, showToast]
@@ -454,12 +491,16 @@ export default function App() {
     if (rows.length === 0) return
     const snapshot = rows
     const reportSnapshot = lastSyncReport
+    startNewTable()
+    const generation = tableGenerationRef.current
     setRows([])
     setDrawerRowId(null)
     setLastSyncReport(null)
     showToast('info', `Đã xóa ${snapshot.length} dòng khỏi bảng BOM.`, {
       label: 'Hoàn tác',
       onAction: () => {
+        // A different BOM replaced the table since: never merge two BOMs.
+        if (tableGenerationRef.current !== generation) return
         setRows((prev) => {
           const restoredIds = new Set(snapshot.map((r) => r.id))
           return [...snapshot, ...prev.filter((r) => !restoredIds.has(r.id))]
@@ -467,7 +508,7 @@ export default function App() {
         setLastSyncReport((prev) => prev ?? reportSnapshot)
       }
     })
-  }, [rows, lastSyncReport, showToast])
+  }, [rows, lastSyncReport, showToast, startNewTable])
 
   const handleSearchShopCandidates = useCallback(
     async (rowId: string, shop: ShopId, query: string) => {
@@ -536,7 +577,9 @@ export default function App() {
           shops,
           clearExistingCart
         })
-        setRows(updatedRows)
+        // Merge by id: rows restored via Undo while the sync ran must survive it.
+        const syncedById = new Map(updatedRows.map((r) => [r.id, r]))
+        setRows((prev) => prev.map((r) => syncedById.get(r.id) ?? r))
         setLastSyncReport(report)
 
         // Update login indicator if any shop reported login required
@@ -575,6 +618,7 @@ export default function App() {
         pushStatus: 'unpushed' as const,
         pushError: undefined
       }))
+      startNewTable()
       setRows(resetRows)
       setIsHistoryOpen(false)
       setDrawerRowId(null)
@@ -584,7 +628,7 @@ export default function App() {
         void runSearchAllRows(resetRows)
       }
     },
-    [runSearchAllRows, showToast]
+    [runSearchAllRows, showToast, startNewTable]
   )
 
   const drawerRow = useMemo(
@@ -622,6 +666,7 @@ export default function App() {
           <div className="workspace__body">
             <section className="workspace__table-pane" aria-label="Bảng BOM">
               <BomTable
+                key={tableGeneration}
                 rows={rows}
                 isLoading={isWorkspaceLoading}
                 searchingRowIds={searchingRowIds}
@@ -682,7 +727,7 @@ export default function App() {
           initialMapping={pendingMapping.detectedMapping}
           isSubmitting={isApplyingMapping}
           onConfirm={(mapping) => void handleConfirmColumnMapping(mapping)}
-          onCancel={() => setPendingMapping(null)}
+          onCancel={handleCancelColumnMapping}
         />
       )}
 

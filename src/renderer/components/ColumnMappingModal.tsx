@@ -41,7 +41,11 @@ export function ColumnMappingModal({
   }))
 
   const dialogRef = useRef<HTMLDivElement>(null)
-  useDialog(dialogRef, onCancel)
+  // Cancelling is not possible once the import is running: its result replaces the table.
+  const handleCancel = (): void => {
+    if (!isSubmitting) onCancel()
+  }
+  useDialog(dialogRef, handleCancel)
 
   const hasAnyIdentifier = Boolean(
     mapping.nameCol || mapping.valueCol || mapping.mpnCol
@@ -56,7 +60,7 @@ export function ColumnMappingModal({
   const previewRows = rawRows.slice(0, 5)
 
   return (
-    <div className="modal-backdrop" onClick={onCancel} role="presentation">
+    <div className="modal-backdrop" onClick={handleCancel} role="presentation">
       <div
         ref={dialogRef}
         className="modal modal--wide"
@@ -78,7 +82,8 @@ export function ColumnMappingModal({
           <button
             type="button"
             className="btn btn--icon"
-            onClick={onCancel}
+            onClick={handleCancel}
+            disabled={isSubmitting}
             aria-label="Đóng"
           >
             ✕
@@ -145,7 +150,12 @@ export function ColumnMappingModal({
           </div>
 
           <div className="modal__footer">
-            <button type="button" className="btn btn--ghost" onClick={onCancel}>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={handleCancel}
+              disabled={isSubmitting}
+            >
               Hủy
             </button>
             <button

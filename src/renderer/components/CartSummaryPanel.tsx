@@ -7,7 +7,7 @@ import {
   type ShopId,
   type ShopLoginStatus
 } from '../../shared/types'
-import { formatVnd, isRowReadyToPush, SHOP_META, SYNC_PROGRESS_LABEL } from '../utils'
+import { formatVnd, isRowReadyToPush, passesPushGate, SHOP_META, SYNC_PROGRESS_LABEL } from '../utils'
 import { BusyLabel } from './BusyLabel'
 
 interface CartSummaryPanelProps {
@@ -37,11 +37,17 @@ export function CartSummaryPanel({
 }: CartSummaryPanelProps) {
   const shopStats: Record<
     ShopId,
-    { totalCount: number; readyCount: number; subtotalVnd: number }
+    {
+      totalCount: number
+      readyCount: number
+      pushedCount: number
+      blockedCount: number
+      subtotalVnd: number
+    }
   > = {
-    thegioiic: { totalCount: 0, readyCount: 0, subtotalVnd: 0 },
-    icdayroi: { totalCount: 0, readyCount: 0, subtotalVnd: 0 },
-    tuyetnga: { totalCount: 0, readyCount: 0, subtotalVnd: 0 }
+    thegioiic: { totalCount: 0, readyCount: 0, pushedCount: 0, blockedCount: 0, subtotalVnd: 0 },
+    icdayroi: { totalCount: 0, readyCount: 0, pushedCount: 0, blockedCount: 0, subtotalVnd: 0 },
+    tuyetnga: { totalCount: 0, readyCount: 0, pushedCount: 0, blockedCount: 0, subtotalVnd: 0 }
   }
 
   let needsConfirmCount = 0
@@ -60,11 +66,20 @@ export function CartSummaryPanel({
       shopStats[shop].totalCount += 1
       shopStats[shop].subtotalVnd += lineTotal
       grandTotalVnd += lineTotal
-      if (isRowReadyToPush(row)) {
+      if (!passesPushGate(row)) {
+        shopStats[shop].blockedCount += 1
+      } else if (isRowReadyToPush(row, { clearExistingCart })) {
         shopStats[shop].readyCount += 1
+      } else {
+        shopStats[shop].pushedCount += 1
       }
     }
   }
+
+  const totalPushed =
+    shopStats.thegioiic.pushedCount +
+    shopStats.icdayroi.pushedCount +
+    shopStats.tuyetnga.pushedCount
 
   const totalReady =
     shopStats.thegioiic.readyCount +
@@ -124,11 +139,14 @@ export function CartSummaryPanel({
                 ) : (
                   <>
                     <span className="shop-card__ready">
-                      {stat.readyCount}/{stat.totalCount} dòng sẵn sàng
+                      {stat.readyCount}/{stat.totalCount} dòng chờ đổ
                     </span>
-                    {stat.totalCount - stat.readyCount > 0 && (
+                    {stat.pushedCount > 0 && (
+                      <span className="text-muted">{stat.pushedCount} đã đổ</span>
+                    )}
+                    {stat.blockedCount > 0 && (
                       <span className="shop-card__blocked">
-                        {stat.totalCount - stat.readyCount} chờ xác nhận
+                        {stat.blockedCount} chờ xác nhận
                       </span>
                     )}
                   </>
@@ -143,9 +161,11 @@ export function CartSummaryPanel({
                 title={
                   stat.readyCount > 0
                     ? `Đổ ${stat.readyCount} dòng vào giỏ ${meta.fullName} rồi mở trang giỏ hàng`
-                    : stat.totalCount > 0
-                      ? 'Xác nhận các dòng của shop này trước khi đổ giỏ'
-                      : undefined
+                    : stat.pushedCount > 0 && stat.blockedCount === 0
+                      ? 'Mọi dòng của shop này đã ở trong giỏ web'
+                      : stat.totalCount > 0
+                        ? 'Xác nhận các dòng của shop này trước khi đổ giỏ'
+                        : undefined
                 }
               >
                 Đổ giỏ &amp; mở trang giỏ hàng
@@ -201,7 +221,13 @@ export function CartSummaryPanel({
         >
           <BusyLabel
             busy={isSyncing}
-            idle={totalReady > 0 ? `Đổ ${totalReady} dòng lên giỏ web` : 'Chưa có dòng sẵn sàng'}
+            idle={
+              totalReady > 0
+                ? `Đổ ${totalReady} dòng lên giỏ web`
+                : totalPushed > 0
+                  ? 'Không còn dòng mới để đổ'
+                  : 'Chưa có dòng sẵn sàng'
+            }
             busyText="Đang đổ giỏ hàng…"
           />
         </button>
