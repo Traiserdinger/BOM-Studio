@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { BomRow, EnrichedSpec } from '../../shared/types'
-import { formatVnd, MATCH_STATUS_LABEL, PUSH_STATUS_LABEL, SHOP_META } from '../utils'
+import {
+  formatPackRule,
+  formatVnd,
+  MATCH_STATUS_LABEL,
+  PUSH_STATUS_LABEL,
+  SHOP_META
+} from '../utils'
+import { BomStatusStrip, type StatusFilter } from './BomStatusStrip'
 
 const ENRICHMENT_SOURCE_LABEL: Record<EnrichedSpec['source'], string> = {
   offline: 'Offline',
@@ -82,8 +89,27 @@ function QtyInput({ value, disabled, ariaLabel, onCommit }: QtyInputProps) {
   )
 }
 
+function BomTableSkeleton() {
+  return (
+    <div className="bom-table-wrapper bom-table-wrapper--loading" aria-busy="true">
+      <span className="sr-only">Đang nạp bảng BOM…</span>
+      {Array.from({ length: 6 }, (_, idx) => (
+        <div key={idx} className="skeleton-row" aria-hidden="true">
+          <span className="skeleton skeleton--xs" />
+          <span className="skeleton skeleton--md" />
+          <span className="skeleton skeleton--lg" />
+          <span className="skeleton skeleton--xs" />
+          <span className="skeleton skeleton--xl" />
+          <span className="skeleton skeleton--sm" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 interface BomTableProps {
   rows: BomRow[]
+  isLoading: boolean
   searchingRowIds: ReadonlySet<string>
   isTableLocked: boolean
   activeDrawerRowId: string | null
@@ -94,10 +120,12 @@ interface BomTableProps {
   onConfirmRow: (rowId: string) => void
   onOpenDrawer: (rowId: string) => void
   onDeleteRow: (rowId: string) => void
+  onImportFile: () => void
 }
 
 export function BomTable({
   rows,
+  isLoading,
   searchingRowIds,
   isTableLocked,
   activeDrawerRowId,
@@ -107,22 +135,43 @@ export function BomTable({
   onOrderQtyChange,
   onConfirmRow,
   onOpenDrawer,
-  onDeleteRow
+  onDeleteRow,
+  onImportFile
 }: BomTableProps) {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+
+  if (isLoading) {
+    return <BomTableSkeleton />
+  }
+
   if (rows.length === 0) {
     return (
       <div className="empty-state">
-        <div className="empty-state__title">Chưa có linh kiện nào trong bảng BOM</div>
+        <div className="empty-state__title">Bảng BOM đang trống</div>
         <p className="empty-state__desc">
-          Nhấn <strong>Import BOM (.xlsx/.csv)</strong> để nạp file BOM từ Altium, KiCad, EasyEDA
-          hoặc nhập nhanh linh kiện vào ô phía trên (VD: <code>100nf 0402</code>,{' '}
-          <code>SMBJ15A</code>).
+          Nạp file BOM xuất từ OrCAD, Altium, KiCad hoặc EasyEDA (.xlsx, .xls, .csv, .bom), hoặc gõ
+          nhanh một linh kiện vào ô phía trên, ví dụ <code>100nf 0402</code> hay{' '}
+          <code>SMBJ15A</code>.
         </p>
+        <button
+          type="button"
+          className="btn btn--primary empty-state__cta"
+          disabled={isTableLocked}
+          onClick={onImportFile}
+        >
+          Import BOM
+        </button>
       </div>
     )
   }
 
+  const visibleRows = rows
+    .map((row, idx) => ({ row, idx }))
+    .filter(({ row }) => statusFilter === 'all' || row.matchStatus === statusFilter)
+
   return (
+    <div className="bom-table-stack">
+    <BomStatusStrip rows={rows} filter={statusFilter} onFilterChange={setStatusFilter} />
     <div className="bom-table-wrapper">
       <table className="bom-table">
         <thead>
@@ -140,7 +189,24 @@ export function BomTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, idx) => {
+          {visibleRows.length === 0 && (
+            <tr>
+              <td colSpan={10} className="bom-table__filter-empty">
+                Không còn dòng nào ở trạng thái <strong>
+                  {statusFilter !== 'all' ? MATCH_STATUS_LABEL[statusFilter] : ''}
+                </strong>
+                .{' '}
+                <button
+                  type="button"
+                  className="btn btn--outline btn--xs"
+                  onClick={() => setStatusFilter('all')}
+                >
+                  Xem tất cả dòng
+                </button>
+              </td>
+            </tr>
+          )}
+          {visibleRows.map(({ row, idx }) => {
             const isSearching = searchingRowIds.has(row.id)
             const isSelectedForDrawer = activeDrawerRowId === row.id
             const product = row.selectedProduct
@@ -218,11 +284,15 @@ export function BomTable({
                     <button
                       type="button"
                       className="btn btn--icon"
-                      onClick={() => onSearchRow(row.id)}
-                      disabled={isTableLocked || isSearching || !row.query.trim()}
-                      title="Tìm lại dòng này"
+                      onClick={() => {
+                        if (!isSearching) onSearchRow(row.id)
+                      }}
+                      disabled={isTableLocked || (!isSearching && !row.query.trim())}
+                      aria-busy={isSearching}
+                      title={isSearching ? 'Đang tìm dòng này' : 'Tìm lại dòng này'}
+                      aria-label={isSearching ? `Đang tìm dòng ${idx + 1}` : `Tìm lại dòng ${idx + 1}`}
                     >
-                      {isSearching ? '…' : 'Tìm'}
+                      {isSearching ? <span className="spinner" aria-hidden="true" /> : 'Tìm'}
                     </button>
                   </div>
                 </td>
@@ -247,11 +317,7 @@ export function BomTable({
                           : 'Bán lẻ từng cái'
                     }
                   >
-                    {row.packSize > 1
-                      ? `${row.packSize}/gói`
-                      : product?.minOrderQty || product?.orderStep
-                        ? `≥${product.minOrderQty ?? 1}${product.orderStep && product.orderStep > 1 ? ` (+${product.orderStep})` : ''}`
-                        : '1'}
+                    {formatPackRule(row.packSize, product?.minOrderQty, product?.orderStep)}
                   </span>
                 </td>
 
@@ -269,7 +335,8 @@ export function BomTable({
                     <div
                       className={`product-cell ${
                         isTableLocked ? 'product-cell--disabled' : 'product-cell--clickable'
-                      }`}
+                      } ${isSearching ? 'product-cell--busy' : ''}`}
+                      aria-label={`Chọn hoặc so sánh sản phẩm cho dòng ${idx + 1}`}
                       onClick={() => {
                         if (!isTableLocked) onOpenDrawer(row.id)
                       }}
@@ -312,11 +379,15 @@ export function BomTable({
                         <span className="product-cell__action">Chọn / So sánh</span>
                       </div>
                     </div>
+                  ) : isSearching ? (
+                    <div className="product-cell product-cell--skeleton" aria-hidden="true">
+                      <span className="skeleton skeleton--sm" />
+                      <span className="skeleton skeleton--xl" />
+                      <span className="skeleton skeleton--md" />
+                    </div>
                   ) : (
                     <div className="product-cell product-cell--empty">
-                      <span className="text-muted">
-                        {isSearching ? 'Đang tìm kiếm...' : 'Chưa chọn sản phẩm'}
-                      </span>
+                      <span className="text-muted">Chưa chọn sản phẩm</span>
                       <button
                         type="button"
                         className="btn btn--outline btn--xs"
@@ -331,9 +402,16 @@ export function BomTable({
 
                 <td className="col-match">
                   <div className="status-cell">
-                    <span className={`badge badge--match-${row.matchStatus}`}>
-                      {isSearching ? 'Đang tìm...' : MATCH_STATUS_LABEL[row.matchStatus]}
-                    </span>
+                    {isSearching ? (
+                      <span className="badge badge--match-searching">
+                        <span className="spinner spinner--sm" aria-hidden="true" />
+                        Đang tìm…
+                      </span>
+                    ) : (
+                      <span className={`badge badge--match-${row.matchStatus}`}>
+                        {MATCH_STATUS_LABEL[row.matchStatus]}
+                      </span>
+                    )}
                     {row.matchStatus === 'needs_confirmation' && product && (
                       <button
                         type="button"
@@ -378,6 +456,7 @@ export function BomTable({
           })}
         </tbody>
       </table>
+    </div>
     </div>
   )
 }

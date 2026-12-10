@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BomRow, LearnedMapping, SavedBom } from '../../shared/types'
+import { useDialog } from '../hooks/useDialog'
 import { formatDateTime, SHOP_META } from '../utils'
+import { BusyLabel } from './BusyLabel'
 
 interface HistoryAndMappingsModalProps {
   currentRows: BomRow[]
@@ -29,6 +31,28 @@ export function HistoryAndMappingsModal({
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const feedbackTimerRef = useRef<number | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const armTimerRef = useRef<number | null>(null)
+  // Two-step delete: first click arms the button, a second click within 3s deletes.
+  const [armedDeleteKey, setArmedDeleteKey] = useState<string | null>(null)
+  useDialog(dialogRef, onClose)
+
+  const armOrRun = (key: string, run: () => void): void => {
+    if (armTimerRef.current !== null) {
+      window.clearTimeout(armTimerRef.current)
+      armTimerRef.current = null
+    }
+    if (armedDeleteKey === key) {
+      setArmedDeleteKey(null)
+      run()
+      return
+    }
+    setArmedDeleteKey(key)
+    armTimerRef.current = window.setTimeout(() => {
+      setArmedDeleteKey(null)
+      armTimerRef.current = null
+    }, 3000)
+  }
 
   const showSettingsFeedback = (message: string): void => {
     setSettingsFeedback(message)
@@ -70,13 +94,16 @@ export function HistoryAndMappingsModal({
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current)
       }
+      if (armTimerRef.current !== null) {
+        window.clearTimeout(armTimerRef.current)
+      }
     }
   }, [])
 
   const handleSaveCurrentBom = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     const trimmed = saveName.trim()
-    if (!trimmed || currentRows.length === 0) return
+    if (!trimmed || currentRows.length === 0 || saving) return
     setSaving(true)
     setError(null)
     try {
@@ -110,6 +137,7 @@ export function HistoryAndMappingsModal({
 
   const handleSaveSettings = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
+    if (savingSettings) return
     setSavingSettings(true)
     setError(null)
     try {
@@ -143,11 +171,13 @@ export function HistoryAndMappingsModal({
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={dialogRef}
         className="modal modal--wide"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="history-modal-title"
+        tabIndex={-1}
       >
         <div className="modal__header">
           <h2 id="history-modal-title" className="modal__title">
@@ -206,13 +236,19 @@ export function HistoryAndMappingsModal({
                   value={saveName}
                   onChange={(e) => setSaveName(e.target.value)}
                   disabled={currentRows.length === 0 || saving}
+                  data-autofocus
                 />
                 <button
                   type="submit"
                   className="btn btn--primary"
-                  disabled={!saveName.trim() || currentRows.length === 0 || saving}
+                  disabled={!saving && (!saveName.trim() || currentRows.length === 0)}
+                  aria-busy={saving}
                 >
-                  {saving ? 'Đang lưu...' : `Lưu BOM hiện tại (${currentRows.length} mục)`}
+                  <BusyLabel
+                    busy={saving}
+                    idle={`Lưu BOM hiện tại (${currentRows.length} mục)`}
+                    busyText="Đang lưu…"
+                  />
                 </button>
               </form>
 
@@ -250,10 +286,19 @@ export function HistoryAndMappingsModal({
                         </button>
                         <button
                           type="button"
-                          className="btn btn--ghost btn--danger-text btn--xs"
-                          onClick={() => void handleDeleteSavedBom(bom.id)}
+                          className={`btn btn--ghost btn--danger-text btn--xs ${
+                            armedDeleteKey === `bom:${bom.id}` ? 'btn--armed' : ''
+                          }`}
+                          onClick={() =>
+                            armOrRun(`bom:${bom.id}`, () => void handleDeleteSavedBom(bom.id))
+                          }
+                          aria-label={
+                            armedDeleteKey === `bom:${bom.id}`
+                              ? `Bấm lần nữa để xóa vĩnh viễn BOM ${bom.name}`
+                              : `Xóa BOM ${bom.name}`
+                          }
                         >
-                          Xóa
+                          {armedDeleteKey === `bom:${bom.id}` ? 'Bấm lần nữa để xóa' : 'Xóa'}
                         </button>
                       </div>
                     </div>
@@ -299,10 +344,19 @@ export function HistoryAndMappingsModal({
                         <td>
                           <button
                             type="button"
-                            className="btn btn--ghost btn--danger-text btn--xs"
-                            onClick={() => void handleDeleteMapping(item.normalizedKey)}
+                            className={`btn btn--ghost btn--danger-text btn--xs ${
+                              armedDeleteKey === `map:${item.normalizedKey}` ? 'btn--armed' : ''
+                            }`}
+                            onClick={() =>
+                              armOrRun(
+                                `map:${item.normalizedKey}`,
+                                () => void handleDeleteMapping(item.normalizedKey)
+                              )
+                            }
                           >
-                            Xóa
+                            {armedDeleteKey === `map:${item.normalizedKey}`
+                              ? 'Bấm lần nữa để xóa'
+                              : 'Xóa'}
                           </button>
                         </td>
                       </tr>
@@ -366,17 +420,25 @@ export function HistoryAndMappingsModal({
                 <button
                   type="submit"
                   className="btn btn--primary"
-                  disabled={loading || savingSettings || clearingCache}
+                  disabled={loading || clearingCache}
+                  aria-busy={savingSettings}
                 >
-                  {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}
+                  <BusyLabel busy={savingSettings} idle="Lưu cài đặt" busyText="Đang lưu…" />
                 </button>
                 <button
                   type="button"
                   className="btn btn--outline"
-                  onClick={() => void handleClearEnrichmentCache()}
-                  disabled={loading || savingSettings || clearingCache}
+                  onClick={() => {
+                    if (!clearingCache) void handleClearEnrichmentCache()
+                  }}
+                  disabled={loading || savingSettings}
+                  aria-busy={clearingCache}
                 >
-                  {clearingCache ? 'Đang xóa cache...' : 'Xóa cache tra cứu MPN'}
+                  <BusyLabel
+                    busy={clearingCache}
+                    idle="Xóa cache tra cứu MPN"
+                    busyText="Đang xóa cache…"
+                  />
                 </button>
               </div>
             </form>

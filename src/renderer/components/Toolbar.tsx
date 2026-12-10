@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { BusyLabel } from './BusyLabel'
 
 interface ToolbarProps {
   rowCount: number
@@ -44,19 +45,30 @@ export function Toolbar({
         <button
           type="button"
           className="btn btn--primary"
-          onClick={onImportFile}
-          disabled={isImporting || isLocked}
+          onClick={() => {
+            if (!isImporting) onImportFile()
+          }}
+          disabled={isLocked}
+          aria-busy={isImporting}
+          title="Nạp file BOM .xlsx, .xls, .csv, .tsv hoặc .bom (OrCAD)"
         >
-          {isImporting ? 'Đang mở...' : 'Import BOM (.xlsx/.csv/.bom)'}
+          <BusyLabel busy={isImporting} idle="Import BOM" busyText="Đang mở file…" />
         </button>
 
         <button
           type="button"
           className="btn btn--secondary"
-          onClick={onSearchAll}
-          disabled={rowCount === 0 || isSearchingAll || isLocked}
+          onClick={() => {
+            if (!isSearchingAll) onSearchAll()
+          }}
+          disabled={rowCount === 0 || (isLocked && !isSearchingAll)}
+          aria-busy={isSearchingAll}
         >
-          {isSearchingAll ? 'Đang tìm toàn bộ...' : 'Tìm tự động toàn bộ BOM'}
+          <BusyLabel
+            busy={isSearchingAll}
+            idle="Tìm toàn bộ BOM"
+            busyText="Đang tìm toàn bộ…"
+          />
         </button>
       </div>
 
@@ -105,7 +117,7 @@ export function Toolbar({
             className="btn btn--ghost btn--danger-text"
             disabled={isLocked}
             onClick={onClearAll}
-            title="Xóa toàn bộ bảng BOM hiện tại"
+            title="Xóa toàn bộ bảng BOM hiện tại (có thể hoàn tác)"
           >
             Xóa bảng
           </button>

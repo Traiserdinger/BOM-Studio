@@ -88,3 +88,30 @@ export function createManualBomRow(query: string, qty: number): BomRow {
     confirmedByUser: false
   }
 }
+
+/** Mirrors the cart-sync gate: only exact matches or user-confirmed rows reach the web cart. */
+export function isRowReadyToPush(row: BomRow): boolean {
+  return Boolean(row.selectedProduct) && (row.matchStatus === 'exact' || row.confirmedByUser)
+}
+
+export const SYNC_PROGRESS_LABEL: Record<string, string> = {
+  pushing: 'Đang thêm vào giỏ',
+  pushed: 'Đã thêm',
+  failed: 'Lỗi',
+  blocked_unconfirmed: 'Bị chặn',
+  skipped_pushed: 'Bỏ qua (đã đổ)'
+}
+
+export function formatPackRule(
+  packSize: number,
+  minOrderQty?: number,
+  orderStep?: number,
+  singleLabel = '1'
+): string {
+  if (packSize > 1) return `${packSize}/gói`
+  if (minOrderQty || orderStep) {
+    const step = orderStep && orderStep > 1 ? ` (+${orderStep})` : ''
+    return `≥${minOrderQty ?? 1}${step}`
+  }
+  return singleLabel
+}

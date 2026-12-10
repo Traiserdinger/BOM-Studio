@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { calcOrderQty } from '../../core/query-normalizer'
 import {
   DEFAULT_SHOP_PRIORITY,
@@ -6,7 +6,9 @@ import {
   type ProductCandidate,
   type ShopId
 } from '../../shared/types'
-import { formatVnd, SHOP_META } from '../utils'
+import { useDialog } from '../hooks/useDialog'
+import { formatPackRule, formatVnd, SHOP_META } from '../utils'
+import { BusyLabel } from './BusyLabel'
 
 interface CandidateDrawerProps {
   row: BomRow | null
@@ -25,6 +27,8 @@ export function CandidateDrawer({
   const [customQuery, setCustomQuery] = useState('')
   const [loadingShop, setLoadingShop] = useState<ShopId | null>(null)
   const [searchError, setSearchError] = useState<string | null>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  useDialog(drawerRef, onClose, row !== null)
 
   useEffect(() => {
     if (!row) return
@@ -62,19 +66,24 @@ export function CandidateDrawer({
 
   const handleCustomSearch = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
+    if (isLoading) return
     void handleLoadShop(activeShop, customQuery)
   }
 
   return (
     <div className="drawer-backdrop" onClick={onClose} role="presentation">
       <aside
+        ref={drawerRef}
         className="drawer"
         onClick={(e) => e.stopPropagation()}
-        aria-label="Chọn và so sánh sản phẩm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-title"
+        tabIndex={-1}
       >
         <div className="drawer__header">
           <div>
-            <h2 className="drawer__title">Chọn / So sánh sản phẩm</h2>
+            <h2 id="drawer-title" className="drawer__title">Chọn / So sánh sản phẩm</h2>
             <div className="drawer__subtitle">
               {row.designator && (
                 <span className="designator-pill">{row.designator}</span>
@@ -99,15 +108,21 @@ export function CandidateDrawer({
             className="input"
             value={customQuery}
             onChange={(e) => setCustomQuery(e.target.value)}
-            placeholder="Nhập từ khóa tìm mở rộng (VD: SMBJ, 100nf 0402)..."
+            placeholder="Từ khóa khác, VD: SMBJ, 100nf 0402"
             aria-label="Từ khóa tìm kiếm trên shop"
+            data-autofocus
           />
           <button
             type="submit"
             className="btn btn--primary btn--sm"
-            disabled={isLoading || !customQuery.trim()}
+            disabled={!isLoading && !customQuery.trim()}
+            aria-busy={isLoading}
           >
-            {isLoading ? 'Đang tìm...' : `Tìm trên ${SHOP_META[activeShop].shortName}`}
+            <BusyLabel
+              busy={isLoading}
+              idle={`Tìm trên ${SHOP_META[activeShop].shortName}`}
+              busyText="Đang tìm…"
+            />
           </button>
         </form>
 
@@ -149,12 +164,17 @@ export function CandidateDrawer({
               <button
                 type="button"
                 className="btn btn--primary"
-                disabled={isLoading || !customQuery.trim()}
-                onClick={() => void handleLoadShop(activeShop, customQuery)}
+                disabled={!isLoading && !customQuery.trim()}
+                aria-busy={isLoading}
+                onClick={() => {
+                  if (!isLoading) void handleLoadShop(activeShop, customQuery)
+                }}
               >
-                {isLoading
-                  ? 'Đang tải kết quả...'
-                  : `Tải kết quả từ ${SHOP_META[activeShop].shortName}`}
+                <BusyLabel
+                  busy={isLoading}
+                  idle={`Tải kết quả từ ${SHOP_META[activeShop].shortName}`}
+                  busyText="Đang tải kết quả…"
+                />
               </button>
             </div>
           ) : candidates.length === 0 ? (
@@ -217,11 +237,12 @@ export function CandidateDrawer({
                       <span>
                         Quy cách:{' '}
                         <strong>
-                          {candidate.packSize > 1
-                            ? `${candidate.packSize}/gói`
-                            : candidate.minOrderQty || candidate.orderStep
-                              ? `≥${candidate.minOrderQty ?? 1}${candidate.orderStep && candidate.orderStep > 1 ? ` (+${candidate.orderStep})` : ''}`
-                              : '1 cái'}
+                          {formatPackRule(
+                            candidate.packSize,
+                            candidate.minOrderQty,
+                            candidate.orderStep,
+                            '1 cái'
+                          )}
                         </strong>
                       </span>
                       <span>
@@ -239,7 +260,7 @@ export function CandidateDrawer({
                         className={`btn btn--sm ${isSelected ? 'btn--secondary' : 'btn--primary'}`}
                         onClick={() => onSelectCandidate(row.id, candidate)}
                       >
-                        {isSelected ? 'Đang chọn ✓' : 'Chọn sản phẩm'}
+                        {isSelected ? 'Đang chọn' : 'Chọn sản phẩm'}
                       </button>
                     </div>
                   </div>

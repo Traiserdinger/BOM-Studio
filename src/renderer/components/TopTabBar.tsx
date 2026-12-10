@@ -1,5 +1,6 @@
 import { DEFAULT_SHOP_PRIORITY, type AppTab, type BomRow, type ShopId, type ShopLoginStatus } from '../../shared/types'
 import { SHOP_META } from '../utils'
+import { BusyLabel } from './BusyLabel'
 
 interface TopTabBarProps {
   activeTab: AppTab
@@ -69,7 +70,7 @@ export function TopTabBar({
               title={`${meta.fullName} — ${isLoggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'}`}
             >
               <span>{meta.shortName}</span>
-              <span className="top-tab__count">({count})</span>
+              {count > 0 && <span className="top-tab__count">{count}</span>}
               <span
                 className={`login-dot ${isLoggedIn ? 'login-dot--online' : 'login-dot--offline'}`}
                 aria-label={isLoggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'}
@@ -136,11 +137,17 @@ export function TopTabBar({
         <button
           type="button"
           className="btn btn--ghost btn--sm"
-          onClick={onCheckLogins}
-          disabled={isCheckingLogins}
+          onClick={() => {
+            if (!isCheckingLogins) onCheckLogins()
+          }}
+          aria-busy={isCheckingLogins}
           title="Kiểm tra trạng thái đăng nhập trên cả 3 trang"
         >
-          {isCheckingLogins ? 'Đang kiểm tra...' : 'Kiểm tra đăng nhập'}
+          <BusyLabel
+            busy={isCheckingLogins}
+            idle="Kiểm tra đăng nhập"
+            busyText="Đang kiểm tra…"
+          />
         </button>
       </div>
     </header>

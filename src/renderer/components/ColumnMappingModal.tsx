@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { ColumnMapping } from '../../shared/types'
+import { useDialog } from '../hooks/useDialog'
+import { BusyLabel } from './BusyLabel'
 
 interface ColumnMappingModalProps {
   fileName: string
@@ -38,13 +40,16 @@ export function ColumnMappingModal({
     designatorCol: initialMapping?.designatorCol
   }))
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialog(dialogRef, onCancel)
+
   const hasAnyIdentifier = Boolean(
     mapping.nameCol || mapping.valueCol || mapping.mpnCol
   )
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
-    if (!hasAnyIdentifier) return
+    if (!hasAnyIdentifier || isSubmitting) return
     onConfirm(mapping)
   }
 
@@ -53,11 +58,13 @@ export function ColumnMappingModal({
   return (
     <div className="modal-backdrop" onClick={onCancel} role="presentation">
       <div
+        ref={dialogRef}
         className="modal modal--wide"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="col-map-title"
+        tabIndex={-1}
       >
         <div className="modal__header">
           <div>
@@ -81,9 +88,8 @@ export function ColumnMappingModal({
         <form onSubmit={handleSubmit}>
           <div className="modal__body">
             <p className="text-muted">
-              Không thể tự nhận diện đầy đủ cấu trúc cột. Vui lòng chọn cột tương ứng (cần chọn
-              ít nhất một cột <strong>Tên</strong>, <strong>Giá trị</strong> hoặc{' '}
-              <strong>Mã MPN</strong>).
+              App chưa nhận ra đủ các cột của file này. Chọn cột tương ứng bên dưới, cần ít nhất
+              một trong <strong>Tên</strong>, <strong>Giá trị</strong> hoặc <strong>Mã MPN</strong>.
             </p>
 
             <div className="mapping-grid">
@@ -92,6 +98,7 @@ export function ColumnMappingModal({
                   <span className="form-field__label">{field.label}</span>
                   <select
                     className="select"
+                    data-autofocus={field.key === 'nameCol' ? true : undefined}
                     value={mapping[field.key] ?? ''}
                     onChange={(e) => {
                       const val = e.target.value || undefined
@@ -144,9 +151,10 @@ export function ColumnMappingModal({
             <button
               type="submit"
               className="btn btn--primary"
-              disabled={!hasAnyIdentifier || isSubmitting}
+              disabled={!hasAnyIdentifier && !isSubmitting}
+              aria-busy={isSubmitting}
             >
-              {isSubmitting ? 'Đang xử lý...' : 'Áp dụng & Import'}
+              <BusyLabel busy={isSubmitting} idle="Áp dụng & Import" busyText="Đang nhập…" />
             </button>
           </div>
         </form>

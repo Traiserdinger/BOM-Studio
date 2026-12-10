@@ -17,6 +17,7 @@ import { CandidateDrawer } from './components/CandidateDrawer'
 import { CartSummaryPanel } from './components/CartSummaryPanel'
 import { ColumnMappingModal } from './components/ColumnMappingModal'
 import { HistoryAndMappingsModal } from './components/HistoryAndMappingsModal'
+import { ToastStack, type ToastAction, type ToastItem, type ToastType } from './components/ToastStack'
 import { Toolbar } from './components/Toolbar'
 import { TopTabBar } from './components/TopTabBar'
 import { createManualBomRow, SHOP_META } from './utils'
@@ -28,10 +29,7 @@ interface PendingMappingImport {
   detectedMapping?: ColumnMapping
 }
 
-interface ToastMessage {
-  type: 'info' | 'success' | 'error'
-  message: string
-}
+const MAX_TOASTS = 3
 
 const INITIAL_LOGIN_STATUS: ShopLoginStatus = {
   thegioiic: false,
@@ -68,6 +66,7 @@ export default function App() {
   })
   const [activeTab, setActiveTab] = useState<AppTab>('bom')
   const [rows, setRows] = useState<BomRow[]>([])
+  const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true)
   const [loginStatus, setLoginStatus] = useState<ShopLoginStatus>(INITIAL_LOGIN_STATUS)
   const [isCheckingLogins, setIsCheckingLogins] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
@@ -81,12 +80,12 @@ export default function App() {
   const [isSyncingCarts, setIsSyncingCarts] = useState(false)
   const [cartProgress, setCartProgress] = useState<CartSyncProgress | null>(null)
   const [lastSyncReport, setLastSyncReport] = useState<CartSyncReport | null>(null)
-  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
 
   const workspaceLoadedRef = useRef(false)
   const latestRowsRef = useRef<BomRow[]>(rows)
   const pendingSaveTimerRef = useRef<number | null>(null)
-  const toastTimerRef = useRef<number | null>(null)
+  const toastIdRef = useRef(0)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -101,15 +100,17 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }, [])
 
-  const showToast = useCallback((type: ToastMessage['type'], message: string) => {
-    setToast({ type, message })
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current)
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 4000)
+  const showToast = useCallback(
+    (type: ToastType, message: string, action?: ToastAction) => {
+      toastIdRef.current += 1
+      const next: ToastItem = { id: toastIdRef.current, type, message, action }
+      setToasts((prev) => [...prev, next].slice(-MAX_TOASTS))
+    },
+    []
+  )
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
   const handleCheckLogins = useCallback(async () => {
@@ -139,6 +140,8 @@ export default function App() {
         if (!cancelled) {
           workspaceLoadedRef.current = true
         }
+      } finally {
+        if (!cancelled) setIsWorkspaceLoading(false)
       }
       if (!cancelled) {
         void handleCheckLogins()
@@ -154,9 +157,6 @@ export default function App() {
     return () => {
       cancelled = true
       unsubscribe()
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
-      }
     }
   }, [handleCheckLogins])
 
@@ -428,16 +428,46 @@ export default function App() {
     [rows, saveLearnedMappingForRow]
   )
 
-  const handleDeleteRow = useCallback((rowId: string) => {
-    setRows((prev) => prev.filter((r) => r.id !== rowId))
-    setDrawerRowId((prev) => (prev === rowId ? null : prev))
-  }, [])
+  const handleDeleteRow = useCallback(
+    (rowId: string) => {
+      const index = rows.findIndex((r) => r.id === rowId)
+      if (index === -1) return
+      const removed = rows[index]
+      setRows((prev) => prev.filter((r) => r.id !== rowId))
+      setDrawerRowId((prev) => (prev === rowId ? null : prev))
+      const label = removed.designator || removed.rawName || removed.query
+      showToast('info', `Đã xóa dòng ${index + 1}${label ? ` (${label})` : ''}.`, {
+        label: 'Hoàn tác',
+        onAction: () =>
+          setRows((prev) => {
+            if (prev.some((r) => r.id === removed.id)) return prev
+            const next = [...prev]
+            next.splice(Math.min(index, next.length), 0, removed)
+            return next
+          })
+      })
+    },
+    [rows, showToast]
+  )
 
   const handleClearAll = useCallback(() => {
+    if (rows.length === 0) return
+    const snapshot = rows
+    const reportSnapshot = lastSyncReport
     setRows([])
     setDrawerRowId(null)
     setLastSyncReport(null)
-  }, [])
+    showToast('info', `Đã xóa ${snapshot.length} dòng khỏi bảng BOM.`, {
+      label: 'Hoàn tác',
+      onAction: () => {
+        setRows((prev) => {
+          const restoredIds = new Set(snapshot.map((r) => r.id))
+          return [...snapshot, ...prev.filter((r) => !restoredIds.has(r.id))]
+        })
+        setLastSyncReport((prev) => prev ?? reportSnapshot)
+      }
+    })
+  }, [rows, lastSyncReport, showToast])
 
   const handleSearchShopCandidates = useCallback(
     async (rowId: string, shop: ShopId, query: string) => {
@@ -520,7 +550,7 @@ export default function App() {
           })
         }
 
-        // If user clicked a single shop's "Đổ giỏ & Mở thanh toán" and it opened checkout, switch to that tab
+        // If user clicked a single shop's "Đổ giỏ & mở trang giỏ hàng" and it opened the cart page, switch to that tab
         if (
           shops &&
           shops.length === 1 &&
@@ -589,24 +619,11 @@ export default function App() {
             onClearAll={handleClearAll}
           />
 
-          {toast && (
-            <div className={`toast toast--${toast.type}`} role="status">
-              <span>{toast.message}</span>
-              <button
-                type="button"
-                className="btn btn--icon btn--xs"
-                onClick={() => setToast(null)}
-                aria-label="Đóng thông báo"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-
           <div className="workspace__body">
             <section className="workspace__table-pane" aria-label="Bảng BOM">
               <BomTable
                 rows={rows}
+                isLoading={isWorkspaceLoading}
                 searchingRowIds={searchingRowIds}
                 isTableLocked={isSearchingAll || isSyncingCarts}
                 activeDrawerRowId={drawerRowId}
@@ -617,6 +634,7 @@ export default function App() {
                 onConfirmRow={handleConfirmRow}
                 onOpenDrawer={(id) => setDrawerRowId(id)}
                 onDeleteRow={handleDeleteRow}
+                onImportFile={() => void handleImportFile()}
               />
             </section>
 
@@ -667,6 +685,8 @@ export default function App() {
           onCancel={() => setPendingMapping(null)}
         />
       )}
+
+      {activeTab === 'bom' && <ToastStack toasts={toasts} onDismiss={dismissToast} />}
 
       {isHistoryOpen && (
         <HistoryAndMappingsModal

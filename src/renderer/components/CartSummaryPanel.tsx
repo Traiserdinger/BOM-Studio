@@ -7,7 +7,8 @@ import {
   type ShopId,
   type ShopLoginStatus
 } from '../../shared/types'
-import { formatVnd, SHOP_META } from '../utils'
+import { formatVnd, isRowReadyToPush, SHOP_META, SYNC_PROGRESS_LABEL } from '../utils'
+import { BusyLabel } from './BusyLabel'
 
 interface CartSummaryPanelProps {
   rows: BomRow[]
@@ -59,16 +60,16 @@ export function CartSummaryPanel({
       shopStats[shop].totalCount += 1
       shopStats[shop].subtotalVnd += lineTotal
       grandTotalVnd += lineTotal
-      if (row.matchStatus === 'exact' || row.confirmedByUser) {
+      if (isRowReadyToPush(row)) {
         shopStats[shop].readyCount += 1
       }
     }
   }
 
-  const totalAssigned =
-    shopStats.thegioiic.totalCount +
-    shopStats.icdayroi.totalCount +
-    shopStats.tuyetnga.totalCount
+  const totalReady =
+    shopStats.thegioiic.readyCount +
+    shopStats.icdayroi.readyCount +
+    shopStats.tuyetnga.readyCount
 
   const reportSummary = lastReport
     ? {
@@ -112,20 +113,42 @@ export function CartSummaryPanel({
                   />
                   <span>{meta.fullName}</span>
                 </div>
-                <span className="shop-card__count tabular-nums">{stat.totalCount} mục</span>
+                <span className="shop-card__subtotal tabular-nums">
+                  {formatVnd(stat.subtotalVnd)}
+                </span>
               </div>
 
-              <div className="shop-card__subtotal tabular-nums">
-                {formatVnd(stat.subtotalVnd)}
+              <div className="shop-card__readiness tabular-nums">
+                {stat.totalCount === 0 ? (
+                  <span className="text-muted">Chưa có dòng nào chọn shop này</span>
+                ) : (
+                  <>
+                    <span className="shop-card__ready">
+                      {stat.readyCount}/{stat.totalCount} dòng sẵn sàng
+                    </span>
+                    {stat.totalCount - stat.readyCount > 0 && (
+                      <span className="shop-card__blocked">
+                        {stat.totalCount - stat.readyCount} chờ xác nhận
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
 
               <button
                 type="button"
                 className="btn btn--outline btn--sm btn--full"
-                disabled={isSyncing || stat.totalCount === 0}
+                disabled={isSyncing || stat.readyCount === 0}
                 onClick={() => onSyncCarts([shop])}
+                title={
+                  stat.readyCount > 0
+                    ? `Đổ ${stat.readyCount} dòng vào giỏ ${meta.fullName} rồi mở trang giỏ hàng`
+                    : stat.totalCount > 0
+                      ? 'Xác nhận các dòng của shop này trước khi đổ giỏ'
+                      : undefined
+                }
               >
-                Đổ giỏ &amp; Mở thanh toán
+                Đổ giỏ &amp; mở trang giỏ hàng
               </button>
             </div>
           )
@@ -170,18 +193,29 @@ export function CartSummaryPanel({
         <button
           type="button"
           className="btn btn--primary btn--lg btn--full"
-          disabled={isSyncing || totalAssigned === 0}
-          onClick={() => onSyncCarts()}
+          disabled={!isSyncing && totalReady === 0}
+          aria-busy={isSyncing}
+          onClick={() => {
+            if (!isSyncing) onSyncCarts()
+          }}
         >
-          {isSyncing ? 'Đang đổ giỏ hàng...' : 'Đổ giỏ lên 3 web'}
+          <BusyLabel
+            busy={isSyncing}
+            idle={totalReady > 0 ? `Đổ ${totalReady} dòng lên giỏ web` : 'Chưa có dòng sẵn sàng'}
+            busyText="Đang đổ giỏ hàng…"
+          />
         </button>
+        <p className="cart-panel__note">
+          App chỉ thêm sản phẩm vào giỏ. Bạn tự kiểm tra phí ship và đặt hàng trên từng web.
+        </p>
       </div>
 
       {isSyncing && progress && (
         <div className="sync-progress" role="status">
           <div className="sync-progress__top">
             <span>
-              {SHOP_META[progress.shop].shortName}: {progress.status}
+              {SHOP_META[progress.shop].shortName}:{' '}
+              {SYNC_PROGRESS_LABEL[progress.status] ?? progress.status}
             </span>
             <span className="tabular-nums">
               {progress.index}/{progress.total}
@@ -239,7 +273,7 @@ export function CartSummaryPanel({
                     className="btn btn--warning btn--xs"
                     onClick={() => onSwitchTab(shop)}
                   >
-                    Đăng nhập {SHOP_META[shop].shortName} →
+                    Mở {SHOP_META[shop].shortName} để đăng nhập
                   </button>
                 ))}
               </div>
