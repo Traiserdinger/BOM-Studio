@@ -193,6 +193,11 @@ export default function App() {
     latestRowsRef.current = rows
   }, [rows])
 
+  // An emptied table (rows deleted one by one) must not keep hiding the next rows.
+  useEffect(() => {
+    if (rows.length === 0) setStatusFilter('all')
+  }, [rows.length])
+
   // Debounced workspace auto-save
   useEffect(() => {
     if (!workspaceLoadedRef.current) return
@@ -352,6 +357,8 @@ export default function App() {
     (query: string, qty: number) => {
       const newRow = createManualBomRow(query, qty)
       setRows((prev) => [...prev, newRow])
+      // A filter would hide the new pending row and the add would look like it failed.
+      setStatusFilter('all')
       void runSearchSingleRow(newRow)
     },
     [runSearchSingleRow]

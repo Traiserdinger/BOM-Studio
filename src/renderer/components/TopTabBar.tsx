@@ -2,6 +2,25 @@ import { DEFAULT_SHOP_PRIORITY, type AppTab, type BomRow, type ShopId, type Shop
 import { SHOP_META } from '../utils'
 import { BusyLabel } from './BusyLabel'
 
+/** Brand glyph: a chip seen from above with ENIG-plated pins, in the admin site's style. */
+function BrandGlyph() {
+  return (
+    <svg className="brand-glyph" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="2" y="2" width="28" height="28" rx="7" fill="var(--color-solder-fill)" />
+      <rect x="9" y="9" width="14" height="14" rx="2" fill="#1b2420" />
+      <circle cx="12" cy="12" r="1.1" fill="#3a4743" />
+      <g fill="var(--color-enig)">
+        <rect x="5" y="11" width="3" height="2" rx=".5" />
+        <rect x="5" y="15" width="3" height="2" rx=".5" />
+        <rect x="5" y="19" width="3" height="2" rx=".5" />
+        <rect x="24" y="11" width="3" height="2" rx=".5" />
+        <rect x="24" y="15" width="3" height="2" rx=".5" />
+        <rect x="24" y="19" width="3" height="2" rx=".5" />
+      </g>
+    </svg>
+  )
+}
+
 interface TopTabBarProps {
   activeTab: AppTab
   rows: BomRow[]
@@ -38,8 +57,8 @@ export function TopTabBar({
   return (
     <header className="top-tab-bar" role="banner">
       <div className="top-tab-bar__brand">
-        <span className="brand-mark">BOM</span>
-        <span className="brand-name">BOMApp</span>
+        <BrandGlyph />
+        <span className="brand-name">BOM Studio</span>
       </div>
 
       <nav className="top-tab-bar__tabs" role="tablist" aria-label="Điều hướng chính">

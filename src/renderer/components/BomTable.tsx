@@ -347,9 +347,9 @@ export function BomTable({
                           <span
                             className="pack-label"
                             title={
-                              product?.minOrderQty || product?.orderStep
-                                ? `Tối thiểu ${product.minOrderQty ?? 1}, bội số tăng ${product.orderStep ?? 1}`
-                                : `Bán theo gói ${row.packSize} cái`
+                              row.packSize > 1
+                                ? `Bán theo gói ${row.packSize} cái`
+                                : `Tối thiểu ${product?.minOrderQty ?? 1}, bội số tăng ${product?.orderStep ?? 1}`
                             }
                           >
                             {formatPackRule(row.packSize, product?.minOrderQty, product?.orderStep)}

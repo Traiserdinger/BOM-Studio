@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BOMApp — PCB Studio & "Bàn làm việc tắt đèn" Design System
+   BOM Studio — PCB Studio & "Bàn làm việc tắt đèn" Design System
    Aligned with WebSource palette, typography, geometry, and surface elevation
    ========================================================================== */
 
@@ -238,21 +238,11 @@ select {
   flex-shrink: 0;
 }
 
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 3px 7px;
-  border-radius: 7px;
-  background: var(--color-solder-fill);
-  color: #ffffff;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  border: 1px solid color-mix(in srgb, var(--color-enig) 55%, transparent);
-  box-shadow: inset 0 -1.5px 0 var(--color-enig);
+.brand-glyph {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .brand-name {
@@ -299,41 +289,27 @@ select {
 }
 
 .top-tab--active {
-  background: var(--color-solder-tint);
-  color: var(--color-solder);
-  border-color: color-mix(in srgb, var(--color-solder) 28%, transparent);
+  background: var(--color-fog);
+  color: var(--color-ink);
+  border-color: transparent;
   font-weight: 600;
 }
 
-.top-tab--active::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -7px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--color-solder);
-}
+
 
 .top-tab--active:hover {
-  background: var(--color-solder-tint);
-  color: var(--color-solder);
+  background: var(--color-fog);
+  color: var(--color-ink);
 }
 
 :root[data-theme='dark'] .top-tab--active {
-  background: color-mix(in srgb, var(--color-solder-tint) 92%, var(--color-paper));
-  color: var(--color-solder);
-  border-color: color-mix(in srgb, var(--color-solder) 42%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(236 246 240 / 0.08),
-    0 0 16px -6px color-mix(in srgb, var(--color-solder) 55%, transparent);
+  background: var(--color-fog);
+  color: var(--color-ink);
+  border-color: transparent;
+  box-shadow: none;
 }
 
-:root[data-theme='dark'] .top-tab--active::after {
-  background: linear-gradient(90deg, var(--color-solder), var(--color-enig));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--color-solder) 65%, transparent);
-}
+
 
 .top-tab__count {
   font-size: 11.5px;
@@ -3185,6 +3161,26 @@ body,
 
 .bom-table__filter-empty .btn {
   margin-left: 4px;
+}
+
+.bom-table thead th {
+  text-align: center;
+}
+
+/* Short columns centre their content under the centred header */
+.col-idx,
+.col-qty,
+.col-match {
+  text-align: center;
+}
+
+.qty-cell,
+.status-cell {
+  align-items: center;
+}
+
+.qty-cell__order {
+  justify-content: center;
 }
 
 /* Cart ledger */
