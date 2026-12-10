@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { BomRow, EnrichedSpec } from '../../shared/types'
 import {
   formatPackRule,
@@ -8,6 +8,7 @@ import {
   SHOP_META
 } from '../utils'
 import { BomStatusStrip, type StatusFilter } from './BomStatusStrip'
+import { QuickAdd } from './QuickAdd'
 
 const ENRICHMENT_SOURCE_LABEL: Record<EnrichedSpec['source'], string> = {
   offline: 'Offline',
@@ -50,7 +51,7 @@ function QtyInput({ value, disabled, ariaLabel, onCommit }: QtyInputProps) {
   return (
     <input
       type="number"
-      className="input input--table input--num tabular-nums"
+      className="cell-input cell-input--num tabular-nums"
       min={1}
       step={1}
       value={draft}
@@ -113,6 +114,8 @@ interface BomTableProps {
   searchingRowIds: ReadonlySet<string>
   isTableLocked: boolean
   activeDrawerRowId: string | null
+  statusFilter: StatusFilter
+  onStatusFilterChange: (filter: StatusFilter) => void
   onQueryChange: (rowId: string, query: string) => void
   onSearchRow: (rowId: string) => void
   onBomQtyChange: (rowId: string, bomQty: number) => void
@@ -121,6 +124,25 @@ interface BomTableProps {
   onOpenDrawer: (rowId: string) => void
   onDeleteRow: (rowId: string) => void
   onImportFile: () => void
+  onOpenHistory: () => void
+  onQuickAdd: (query: string, qty: number) => void
+}
+
+const SEARCH_ICON: ReactNode = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </svg>
+)
+
+function stockWarning(row: BomRow): string | null {
+  const product = row.selectedProduct
+  if (!product) return null
+  if (!product.inStock) return 'Hết hàng'
+  if (product.stockCount !== null && product.stockCount < row.orderQty) {
+    return `Chỉ còn ${product.stockCount}`
+  }
+  return null
 }
 
 export function BomTable({
@@ -129,6 +151,8 @@ export function BomTable({
   searchingRowIds,
   isTableLocked,
   activeDrawerRowId,
+  statusFilter,
+  onStatusFilterChange: setStatusFilter,
   onQueryChange,
   onSearchRow,
   onBomQtyChange,
@@ -136,10 +160,10 @@ export function BomTable({
   onConfirmRow,
   onOpenDrawer,
   onDeleteRow,
-  onImportFile
+  onImportFile,
+  onOpenHistory,
+  onQuickAdd
 }: BomTableProps) {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-
   if (isLoading) {
     return <BomTableSkeleton />
   }
@@ -149,18 +173,28 @@ export function BomTable({
       <div className="empty-state">
         <div className="empty-state__title">Bảng BOM đang trống</div>
         <p className="empty-state__desc">
-          Nạp file BOM xuất từ OrCAD, Altium, KiCad hoặc EasyEDA (.xlsx, .xls, .csv, .bom), hoặc gõ
-          nhanh một linh kiện vào ô phía trên, ví dụ <code>100nf 0402</code> hay{' '}
-          <code>SMBJ15A</code>.
+          Nạp file BOM xuất từ OrCAD, Altium, KiCad hoặc EasyEDA (.xlsx, .xls, .csv, .bom), mở lại
+          một BOM đã lưu, hoặc gõ nhanh từng linh kiện.
         </p>
-        <button
-          type="button"
-          className="btn btn--primary empty-state__cta"
-          disabled={isTableLocked}
-          onClick={onImportFile}
-        >
-          Import BOM
-        </button>
+        <div className="empty-state__actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={isTableLocked}
+            onClick={onImportFile}
+          >
+            Import BOM
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            disabled={isTableLocked}
+            onClick={onOpenHistory}
+          >
+            Mở BOM đã lưu
+          </button>
+        </div>
+        <QuickAdd isLocked={isTableLocked} onQuickAdd={onQuickAdd} />
       </div>
     )
   }
@@ -171,292 +205,270 @@ export function BomTable({
 
   return (
     <div className="bom-table-stack">
-    <BomStatusStrip rows={rows} filter={statusFilter} onFilterChange={setStatusFilter} />
-    <div className="bom-table-wrapper">
-      <table className="bom-table">
-        <thead>
-          <tr>
-            <th className="col-idx">#</th>
-            <th className="col-input">Đầu vào BOM</th>
-            <th className="col-query">Từ khóa tìm</th>
-            <th className="col-num">SL BOM</th>
-            <th className="col-pack">Quy cách</th>
-            <th className="col-num">SL đặt</th>
-            <th className="col-product">Shop &amp; Sản phẩm chọn</th>
-            <th className="col-match">Trạng thái khớp</th>
-            <th className="col-push">Giỏ web</th>
-            <th className="col-del" aria-label="Xóa" />
-          </tr>
-        </thead>
-        <tbody>
-          {visibleRows.length === 0 && (
+      <BomStatusStrip
+        rows={rows}
+        filter={statusFilter}
+        onFilterChange={setStatusFilter}
+        aside={<QuickAdd isLocked={isTableLocked} onQuickAdd={onQuickAdd} />}
+      />
+      <div className="bom-table-wrapper">
+        <table className="bom-table">
+          <thead>
             <tr>
-              <td colSpan={10} className="bom-table__filter-empty">
-                Không còn dòng nào ở trạng thái <strong>
-                  {statusFilter !== 'all' ? MATCH_STATUS_LABEL[statusFilter] : ''}
-                </strong>
-                .{' '}
-                <button
-                  type="button"
-                  className="btn btn--outline btn--xs"
-                  onClick={() => setStatusFilter('all')}
-                >
-                  Xem tất cả dòng
-                </button>
-              </td>
+              <th className="col-idx">#</th>
+              <th className="col-input">Linh kiện</th>
+              <th className="col-query">Từ khóa tìm</th>
+              <th className="col-qty">SL</th>
+              <th className="col-product">Sản phẩm chọn</th>
+              <th className="col-match">Trạng thái</th>
+              <th className="col-del" aria-label="Xóa" />
             </tr>
-          )}
-          {visibleRows.map(({ row, idx }) => {
-            const isSearching = searchingRowIds.has(row.id)
-            const isSelectedForDrawer = activeDrawerRowId === row.id
-            const product = row.selectedProduct
-            const lineTotal = product ? product.priceVnd * row.orderQty : 0
-            const inputSubparts = [row.value, row.footprint, row.mpn]
-              .map((part) => part.trim())
-              .filter(Boolean)
-            const specChips = row.enrichedSpec ? getSpecAttributeChips(row.enrichedSpec) : []
-
-            return (
-              <tr
-                key={row.id}
-                className={`bom-row ${isSelectedForDrawer ? 'bom-row--active' : ''} ${
-                  row.matchStatus === 'needs_confirmation'
-                    ? 'bom-row--warn'
-                    : row.matchStatus === 'unmatched'
-                      ? 'bom-row--error'
-                      : ''
-                }`}
-              >
-                <td className="col-idx tabular-nums">{idx + 1}</td>
-
-                <td className="col-input">
-                  <div className="bom-input-cell">
-                    {row.designator && (
-                      <span className="designator-pill" title={row.designator}>
-                        {row.designator}
-                      </span>
-                    )}
-                    <div className="bom-input-cell__name" title={row.rawName || row.query}>
-                      {row.rawName || row.query}
-                    </div>
-                    {inputSubparts.length > 0 && (
-                      <div className="bom-input-cell__meta">
-                        {inputSubparts.join(' · ')}
-                      </div>
-                    )}
-                    {row.enrichedSpec && (
-                      <div
-                        className="spec-chips"
-                        title={`Thông số tra cứu (${ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]})`}
-                      >
-                        {specChips.map((chip) => (
-                          <span key={chip} className="spec-chip">
-                            {chip}
-                          </span>
-                        ))}
-                        <span
-                          className={`spec-chip spec-chip--source spec-chip--source-${row.enrichedSpec.source}`}
-                        >
-                          {ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </td>
-
-                <td className="col-query">
-                  <div className="query-cell">
-                    <input
-                      type="text"
-                      className="input input--table query-cell__input"
-                      value={row.query}
-                      title={row.query}
-                      disabled={isTableLocked || isSearching}
-                      onChange={(e) => onQueryChange(row.id, e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !isTableLocked && !isSearching) {
-                          e.preventDefault()
-                          onSearchRow(row.id)
-                        }
-                      }}
-                      aria-label={`Từ khóa tìm dòng ${idx + 1}`}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn--icon"
-                      onClick={() => {
-                        if (!isSearching) onSearchRow(row.id)
-                      }}
-                      disabled={isTableLocked || (!isSearching && !row.query.trim())}
-                      aria-busy={isSearching}
-                      title={isSearching ? 'Đang tìm dòng này' : 'Tìm lại dòng này'}
-                      aria-label={isSearching ? `Đang tìm dòng ${idx + 1}` : `Tìm lại dòng ${idx + 1}`}
-                    >
-                      {isSearching ? <span className="spinner" aria-hidden="true" /> : 'Tìm'}
-                    </button>
-                  </div>
-                </td>
-
-                <td className="col-num">
-                  <QtyInput
-                    value={row.bomQty}
-                    disabled={isTableLocked || isSearching}
-                    ariaLabel={`SL BOM dòng ${idx + 1}`}
-                    onCommit={(val) => onBomQtyChange(row.id, val)}
-                  />
-                </td>
-
-                <td className="col-pack tabular-nums">
-                  <span
-                    className="pack-label"
-                    title={
-                      product?.minOrderQty || product?.orderStep
-                        ? `Tối thiểu ${product.minOrderQty ?? 1}, bội số tăng ${product.orderStep ?? 1}`
-                        : row.packSize > 1
-                          ? `Bán theo gói ${row.packSize} cái`
-                          : 'Bán lẻ từng cái'
-                    }
-                  >
-                    {formatPackRule(row.packSize, product?.minOrderQty, product?.orderStep)}
-                  </span>
-                </td>
-
-                <td className="col-num">
-                  <QtyInput
-                    value={row.orderQty}
-                    disabled={isTableLocked || isSearching}
-                    ariaLabel={`SL đặt dòng ${idx + 1}`}
-                    onCommit={(val) => onOrderQtyChange(row.id, val)}
-                  />
-                </td>
-
-                <td className="col-product">
-                  {product ? (
-                    <div
-                      className={`product-cell ${
-                        isTableLocked ? 'product-cell--disabled' : 'product-cell--clickable'
-                      } ${isSearching ? 'product-cell--busy' : ''}`}
-                      aria-label={`Chọn hoặc so sánh sản phẩm cho dòng ${idx + 1}`}
-                      onClick={() => {
-                        if (!isTableLocked) onOpenDrawer(row.id)
-                      }}
-                      role="button"
-                      tabIndex={isTableLocked ? -1 : 0}
-                      aria-disabled={isTableLocked}
-                      onKeyDown={(e) => {
-                        if (!isTableLocked && (e.key === 'Enter' || e.key === ' ')) {
-                          e.preventDefault()
-                          onOpenDrawer(row.id)
-                        }
-                      }}
-                    >
-                      <div className="product-cell__header">
-                        <span className={`shop-badge shop-badge--${product.shop}`}>
-                          {SHOP_META[product.shop].shortName}
-                        </span>
-                        <span
-                          className={`stock-tag ${
-                            product.inStock ? 'stock-tag--in' : 'stock-tag--out'
-                          }`}
-                        >
-                          {product.inStock
-                            ? product.stockCount !== null
-                              ? `Còn ${product.stockCount}`
-                              : 'Còn hàng'
-                            : 'Hết hàng'}
-                        </span>
-                        <span className="product-cell__price tabular-nums">
-                          {formatVnd(product.priceVnd)}
-                        </span>
-                      </div>
-                      <div className="product-cell__title" title={product.title}>
-                        {product.title}
-                      </div>
-                      <div className="product-cell__footer">
-                        <span className="product-cell__subtotal tabular-nums">
-                          Thành tiền: <strong>{formatVnd(lineTotal)}</strong>
-                        </span>
-                        <span className="product-cell__action">Chọn / So sánh</span>
-                      </div>
-                    </div>
-                  ) : isSearching ? (
-                    <div className="product-cell product-cell--skeleton" aria-hidden="true">
-                      <span className="skeleton skeleton--sm" />
-                      <span className="skeleton skeleton--xl" />
-                      <span className="skeleton skeleton--md" />
-                    </div>
-                  ) : (
-                    <div className="product-cell product-cell--empty">
-                      <span className="text-muted">Chưa chọn sản phẩm</span>
-                      <button
-                        type="button"
-                        className="btn btn--outline btn--xs"
-                        disabled={isTableLocked}
-                        onClick={() => onOpenDrawer(row.id)}
-                      >
-                        Chọn / So sánh
-                      </button>
-                    </div>
-                  )}
-                </td>
-
-                <td className="col-match">
-                  <div className="status-cell">
-                    {isSearching ? (
-                      <span className="badge badge--match-searching">
-                        <span className="spinner spinner--sm" aria-hidden="true" />
-                        Đang tìm…
-                      </span>
-                    ) : (
-                      <span className={`badge badge--match-${row.matchStatus}`}>
-                        {MATCH_STATUS_LABEL[row.matchStatus]}
-                      </span>
-                    )}
-                    {row.matchStatus === 'needs_confirmation' && product && (
-                      <button
-                        type="button"
-                        className="btn btn--confirm btn--xs"
-                        disabled={isTableLocked}
-                        onClick={() => onConfirmRow(row.id)}
-                        title="Xác nhận đúng sản phẩm này và lưu vào Mapping đã học"
-                      >
-                        Xác nhận
-                      </button>
-                    )}
-                  </div>
-                </td>
-
-                <td className="col-push">
-                  <div className="status-cell" title={row.pushError || undefined}>
-                    <span className={`badge badge--push-${row.pushStatus}`}>
-                      {PUSH_STATUS_LABEL[row.pushStatus]}
-                    </span>
-                    {row.pushStatus === 'failed' && row.pushError && (
-                      <span className="push-error-text" title={row.pushError}>
-                        {row.pushError}
-                      </span>
-                    )}
-                  </div>
-                </td>
-
-                <td className="col-del">
+          </thead>
+          <tbody>
+            {visibleRows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="bom-table__filter-empty">
+                  Không còn dòng nào ở trạng thái{' '}
+                  <strong>{statusFilter !== 'all' ? MATCH_STATUS_LABEL[statusFilter] : ''}</strong>.
                   <button
                     type="button"
-                    className="btn btn--delete"
-                    disabled={isTableLocked}
-                    onClick={() => onDeleteRow(row.id)}
-                    title="Xóa dòng này"
-                    aria-label={`Xóa dòng ${idx + 1}`}
+                    className="btn btn--ghost btn--xs"
+                    onClick={() => setStatusFilter('all')}
                   >
-                    ×
+                    Xem tất cả dòng
                   </button>
                 </td>
               </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+            )}
+            {visibleRows.map(({ row, idx }) => {
+              const isSearching = searchingRowIds.has(row.id)
+              const isSelectedForDrawer = activeDrawerRowId === row.id
+              const product = row.selectedProduct
+              const lineTotal = product ? product.priceVnd * row.orderQty : 0
+              const inputSubparts = [row.value, row.footprint, row.mpn]
+                .map((part) => part.trim())
+                .filter(Boolean)
+              const specChips = row.enrichedSpec ? getSpecAttributeChips(row.enrichedSpec) : []
+              const stockNote = stockWarning(row)
+              const hasPackRule = row.packSize > 1 || Boolean(product?.minOrderQty || product?.orderStep)
+
+              return (
+                <tr
+                  key={row.id}
+                  className={`bom-row bom-row--${row.matchStatus} ${
+                    isSelectedForDrawer ? 'bom-row--active' : ''
+                  }`}
+                >
+                  <td className="col-idx tabular-nums">{idx + 1}</td>
+
+                  <td className="col-input">
+                    <div className="bom-input-cell">
+                      <div className="bom-input-cell__name" title={row.rawName || row.query}>
+                        {row.rawName || row.query}
+                      </div>
+                      <div className="bom-input-cell__meta">
+                        {row.designator && (
+                          <span className="designator" title={row.designator}>
+                            {row.designator}
+                          </span>
+                        )}
+                        {inputSubparts.length > 0 && <span>{inputSubparts.join(', ')}</span>}
+                      </div>
+                      {row.enrichedSpec && (
+                        <div
+                          className="spec-chips"
+                          title={`Thông số tra cứu (${ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]})`}
+                        >
+                          {specChips.map((chip) => (
+                            <span key={chip} className="spec-chip">
+                              {chip}
+                            </span>
+                          ))}
+                          <span
+                            className={`spec-chip spec-chip--source spec-chip--source-${row.enrichedSpec.source}`}
+                          >
+                            {ENRICHMENT_SOURCE_LABEL[row.enrichedSpec.source]}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="col-query">
+                    <div className="query-cell">
+                      <input
+                        type="text"
+                        className="cell-input query-cell__input"
+                        value={row.query}
+                        title={row.query}
+                        disabled={isTableLocked || isSearching}
+                        onChange={(e) => onQueryChange(row.id, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !isTableLocked && !isSearching) {
+                            e.preventDefault()
+                            onSearchRow(row.id)
+                          }
+                        }}
+                        aria-label={`Từ khóa tìm dòng ${idx + 1}`}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          if (!isSearching) onSearchRow(row.id)
+                        }}
+                        disabled={isTableLocked || (!isSearching && !row.query.trim())}
+                        aria-busy={isSearching}
+                        title={isSearching ? 'Đang tìm dòng này' : 'Tìm lại dòng này (Enter)'}
+                        aria-label={isSearching ? `Đang tìm dòng ${idx + 1}` : `Tìm dòng ${idx + 1}`}
+                      >
+                        {isSearching ? <span className="spinner" aria-hidden="true" /> : SEARCH_ICON}
+                      </button>
+                    </div>
+                  </td>
+
+                  <td className="col-qty">
+                    <div className="qty-cell">
+                      <QtyInput
+                        value={row.bomQty}
+                        disabled={isTableLocked || isSearching}
+                        ariaLabel={`SL BOM dòng ${idx + 1}`}
+                        onCommit={(val) => onBomQtyChange(row.id, val)}
+                      />
+                      <div className="qty-cell__order">
+                        <span className="qty-cell__label">đặt</span>
+                        <QtyInput
+                          value={row.orderQty}
+                          disabled={isTableLocked || isSearching}
+                          ariaLabel={`SL đặt dòng ${idx + 1}`}
+                          onCommit={(val) => onOrderQtyChange(row.id, val)}
+                        />
+                        {hasPackRule && (
+                          <span
+                            className="pack-label"
+                            title={
+                              product?.minOrderQty || product?.orderStep
+                                ? `Tối thiểu ${product.minOrderQty ?? 1}, bội số tăng ${product.orderStep ?? 1}`
+                                : `Bán theo gói ${row.packSize} cái`
+                            }
+                          >
+                            {formatPackRule(row.packSize, product?.minOrderQty, product?.orderStep)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="col-product">
+                    {product ? (
+                      <div
+                        className={`product-cell ${
+                          isTableLocked ? 'product-cell--disabled' : 'product-cell--clickable'
+                        } ${isSearching ? 'product-cell--busy' : ''}`}
+                        aria-label={`Chọn / So sánh sản phẩm cho dòng ${idx + 1}: ${product.title}`}
+                        title={`${product.title}\nBấm để chọn hoặc so sánh sản phẩm khác`}
+                        onClick={() => {
+                          if (!isTableLocked) onOpenDrawer(row.id)
+                        }}
+                        role="button"
+                        tabIndex={isTableLocked ? -1 : 0}
+                        aria-disabled={isTableLocked}
+                        onKeyDown={(e) => {
+                          if (!isTableLocked && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault()
+                            onOpenDrawer(row.id)
+                          }
+                        }}
+                      >
+                        <div className="product-cell__line">
+                          <span className={`shop-name shop-name--${product.shop}`}>
+                            {SHOP_META[product.shop].shortName}
+                          </span>
+                          <span className="product-cell__title">{product.title}</span>
+                        </div>
+                        <div className="product-cell__meta tabular-nums">
+                          <span>
+                            {formatVnd(product.priceVnd)} × {row.orderQty} ={' '}
+                            <strong>{formatVnd(lineTotal)}</strong>
+                          </span>
+                          {stockNote ? (
+                            <span className="stock-warn">{stockNote}</span>
+                          ) : product.stockCount !== null ? (
+                            <span>còn {product.stockCount.toLocaleString('vi-VN')}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : isSearching ? (
+                      <div className="product-cell product-cell--skeleton" aria-hidden="true">
+                        <span className="skeleton skeleton--xl" />
+                        <span className="skeleton skeleton--md" />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="product-pick"
+                        disabled={isTableLocked}
+                        onClick={() => onOpenDrawer(row.id)}
+                      >
+                        Chọn sản phẩm
+                      </button>
+                    )}
+                  </td>
+
+                  <td className="col-match">
+                    <div className="status-cell">
+                      {isSearching ? (
+                        <span className="status-label status-label--searching">
+                          <span className="spinner spinner--sm" aria-hidden="true" />
+                          Đang tìm…
+                        </span>
+                      ) : (
+                        <span className={`status-label status-label--${row.matchStatus}`}>
+                          <span className="status-dot" aria-hidden="true" />
+                          {MATCH_STATUS_LABEL[row.matchStatus]}
+                        </span>
+                      )}
+                      {row.matchStatus === 'needs_confirmation' && product && (
+                        <button
+                          type="button"
+                          className="btn btn--outline btn--xs btn--confirm"
+                          disabled={isTableLocked}
+                          onClick={() => onConfirmRow(row.id)}
+                          title="Xác nhận đúng sản phẩm này và lưu vào Mapping đã học"
+                        >
+                          Xác nhận
+                        </button>
+                      )}
+                      {row.pushStatus !== 'unpushed' && (
+                        <span
+                          className={`push-note push-note--${row.pushStatus}`}
+                          title={row.pushError || undefined}
+                        >
+                          Giỏ web: {PUSH_STATUS_LABEL[row.pushStatus]}
+                          {row.pushStatus === 'failed' && row.pushError ? `, ${row.pushError}` : ''}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="col-del">
+                    <button
+                      type="button"
+                      className="btn btn--delete"
+                      disabled={isTableLocked}
+                      onClick={() => onDeleteRow(row.id)}
+                      title="Xóa dòng này (có thể hoàn tác)"
+                      aria-label={`Xóa dòng ${idx + 1}`}
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

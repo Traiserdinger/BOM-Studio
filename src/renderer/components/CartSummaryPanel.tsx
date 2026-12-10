@@ -4,6 +4,7 @@ import {
   type BomRow,
   type CartSyncProgress,
   type CartSyncReport,
+  type MatchStatus,
   type ShopId,
   type ShopLoginStatus
 } from '../../shared/types'
@@ -21,6 +22,7 @@ interface CartSummaryPanelProps {
   onSyncCarts: (shops?: ShopId[]) => void
   onSwitchTab: (tab: AppTab) => void
   onDismissReport: () => void
+  onFilterStatus: (status: MatchStatus) => void
 }
 
 export function CartSummaryPanel({
@@ -33,7 +35,8 @@ export function CartSummaryPanel({
   onToggleClearExisting,
   onSyncCarts,
   onSwitchTab,
-  onDismissReport
+  onDismissReport,
+  onFilterStatus
 }: CartSummaryPanelProps) {
   const shopStats: Record<
     ShopId,
@@ -100,106 +103,160 @@ export function CartSummaryPanel({
       ? Math.min(100, Math.round((progress.index / progress.total) * 100))
       : 0
 
+  // Rows that will not reach the cart yet; each one filters the table when clicked.
+  const notices: { status: MatchStatus; tone: 'warn' | 'error' | 'muted'; text: string }[] = []
+  if (needsConfirmCount > 0) {
+    notices.push({ status: 'needs_confirmation', tone: 'warn', text: `${needsConfirmCount} cần xác nhận` })
+  }
+  if (unmatchedCount > 0) {
+    notices.push({ status: 'unmatched', tone: 'error', text: `${unmatchedCount} không tìm thấy` })
+  }
+  if (pendingCount > 0) {
+    notices.push({ status: 'pending', tone: 'muted', text: `${pendingCount} chờ tìm` })
+  }
+
   return (
     <aside className="cart-panel" aria-label="Tổng hợp giỏ hàng">
-      <div className="cart-panel__header">
-        <h2 className="cart-panel__title">Tổng hợp giỏ hàng</h2>
-        <div className="cart-panel__grand-total tabular-nums">
-          <span>Tạm tính</span>
-          <strong>{formatVnd(grandTotalVnd)}</strong>
-        </div>
-      </div>
+      <div className="cart-panel__scroll">
+        <header className="cart-panel__header">
+          <h2 className="cart-panel__title">Giỏ hàng</h2>
+          <div className="cart-panel__grand-total tabular-nums">{formatVnd(grandTotalVnd)}</div>
+          <div className="cart-panel__summary tabular-nums">
+            <span>{totalReady} dòng sẵn sàng</span>
+            {notices.map((n) => (
+              <button
+                key={n.status}
+                type="button"
+                className={`summary-link summary-link--${n.tone}`}
+                onClick={() => onFilterStatus(n.status)}
+                title="Lọc bảng theo trạng thái này"
+              >
+                <span className="status-dot" aria-hidden="true" />
+                {n.text}
+              </button>
+            ))}
+          </div>
+        </header>
 
-      <div className="cart-panel__shops">
-        {DEFAULT_SHOP_PRIORITY.map((shop) => {
-          const meta = SHOP_META[shop]
-          const stat = shopStats[shop]
-          const isLoggedIn = loginStatus[shop]
+        <ul className="shop-list">
+          {DEFAULT_SHOP_PRIORITY.map((shop) => {
+            const meta = SHOP_META[shop]
+            const stat = shopStats[shop]
+            const isLoggedIn = loginStatus[shop]
+            const parts: string[] = []
+            if (stat.readyCount > 0) parts.push(`${stat.readyCount} chờ đổ`)
+            if (stat.pushedCount > 0) parts.push(`${stat.pushedCount} đã đổ`)
 
-          return (
-            <div key={shop} className={`shop-card shop-card--${shop}`}>
-              <div className="shop-card__top">
-                <div className="shop-card__name">
+            return (
+              <li key={shop} className={`shop-row ${stat.totalCount === 0 ? 'shop-row--empty' : ''}`}>
+                <div className="shop-row__top">
                   <span
-                    className={`login-dot ${
-                      isLoggedIn ? 'login-dot--online' : 'login-dot--offline'
-                    }`}
+                    className={`login-dot ${isLoggedIn ? 'login-dot--online' : 'login-dot--offline'}`}
                     title={isLoggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'}
+                    aria-label={isLoggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'}
                   />
-                  <span>{meta.fullName}</span>
+                  <span className="shop-row__name">{meta.fullName}</span>
+                  <span className="shop-row__subtotal tabular-nums">
+                    {stat.totalCount === 0 ? '—' : formatVnd(stat.subtotalVnd)}
+                  </span>
                 </div>
-                <span className="shop-card__subtotal tabular-nums">
-                  {formatVnd(stat.subtotalVnd)}
-                </span>
-              </div>
+                <div className="shop-row__meta tabular-nums">
+                  {stat.totalCount === 0 ? (
+                    <span>Chưa có dòng nào</span>
+                  ) : (
+                    <>
+                      <span>{parts.length > 0 ? parts.join(', ') : `${stat.totalCount} dòng`}</span>
+                      {stat.blockedCount > 0 && (
+                        <span className="shop-row__blocked">{stat.blockedCount} chờ xác nhận</span>
+                      )}
+                    </>
+                  )}
+                  {stat.readyCount > 0 && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      disabled={isSyncing}
+                      onClick={() => onSyncCarts([shop])}
+                      title={`Đổ ${stat.readyCount} dòng vào giỏ ${meta.fullName} rồi mở trang giỏ hàng`}
+                    >
+                      Đổ &amp; mở giỏ
+                    </button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
 
-              <div className="shop-card__readiness tabular-nums">
-                {stat.totalCount === 0 ? (
-                  <span className="text-muted">Chưa có dòng nào chọn shop này</span>
-                ) : (
-                  <>
-                    <span className="shop-card__ready">
-                      {stat.readyCount}/{stat.totalCount} dòng chờ đổ
-                    </span>
-                    {stat.pushedCount > 0 && (
-                      <span className="text-muted">{stat.pushedCount} đã đổ</span>
-                    )}
-                    {stat.blockedCount > 0 && (
-                      <span className="shop-card__blocked">
-                        {stat.blockedCount} chờ xác nhận
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
+        {isSyncing && progress && (
+          <div className="sync-progress" role="status">
+            <div className="sync-progress__top">
+              <span>
+                {SHOP_META[progress.shop].shortName}:{' '}
+                {SYNC_PROGRESS_LABEL[progress.status] ?? progress.status}
+              </span>
+              <span className="tabular-nums">
+                {progress.index}/{progress.total}
+              </span>
+            </div>
+            <div className="progress-bar">
+              <div className="progress-bar__fill" style={{ width: `${progressPct}%` }} />
+            </div>
+          </div>
+        )}
 
+        {lastReport && reportSummary && (
+          <div className="sync-report" role="status">
+            <div className="sync-report__header">
+              <span>Kết quả đổ giỏ</span>
               <button
                 type="button"
-                className="btn btn--outline btn--sm btn--full"
-                disabled={isSyncing || stat.readyCount === 0}
-                onClick={() => onSyncCarts([shop])}
-                title={
-                  stat.readyCount > 0
-                    ? `Đổ ${stat.readyCount} dòng vào giỏ ${meta.fullName} rồi mở trang giỏ hàng`
-                    : stat.pushedCount > 0 && stat.blockedCount === 0
-                      ? 'Mọi dòng của shop này đã ở trong giỏ web'
-                      : stat.totalCount > 0
-                        ? 'Xác nhận các dòng của shop này trước khi đổ giỏ'
-                        : undefined
-                }
+                className="icon-btn"
+                onClick={onDismissReport}
+                aria-label="Đóng kết quả đổ giỏ"
               >
-                Đổ giỏ &amp; mở trang giỏ hàng
+                ✕
               </button>
             </div>
-          )
-        })}
+            <dl className="sync-report__grid tabular-nums">
+              <div className="sync-stat sync-stat--ok">
+                <dt>Đã đổ</dt>
+                <dd>{reportSummary.pushed}</dd>
+              </div>
+              <div className="sync-stat">
+                <dt>Bỏ qua</dt>
+                <dd>{reportSummary.skipped}</dd>
+              </div>
+              <div className="sync-stat sync-stat--warn">
+                <dt>Bị chặn</dt>
+                <dd>{reportSummary.blocked}</dd>
+              </div>
+              <div className="sync-stat sync-stat--err">
+                <dt>Lỗi</dt>
+                <dd>{reportSummary.failed}</dd>
+              </div>
+            </dl>
+
+            {lastReport.loginRequiredShops.length > 0 && (
+              <div className="login-required">
+                <span>Cần đăng nhập trước khi đổ giỏ:</span>
+                {lastReport.loginRequiredShops.map((shop) => (
+                  <button
+                    key={shop}
+                    type="button"
+                    className="link-btn"
+                    onClick={() => onSwitchTab(shop)}
+                  >
+                    Mở {SHOP_META[shop].shortName} để đăng nhập
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {(needsConfirmCount > 0 || unmatchedCount > 0 || pendingCount > 0) && (
-        <div className="alert alert--warning" role="status">
-          <div className="alert__title">Lưu ý trước khi đổ giỏ</div>
-          <ul className="alert__list">
-            {needsConfirmCount > 0 && (
-              <li>
-                <strong>{needsConfirmCount}</strong> dòng <em>Cần xác nhận</em> — bị chặn đổ giỏ
-                cho đến khi bạn nhấn <strong>Xác nhận</strong> hoặc chọn sản phẩm.
-              </li>
-            )}
-            {unmatchedCount > 0 && (
-              <li>
-                <strong>{unmatchedCount}</strong> dòng <em>Không tìm thấy</em> sản phẩm.
-              </li>
-            )}
-            {pendingCount > 0 && (
-              <li>
-                <strong>{pendingCount}</strong> dòng <em>Chờ tìm</em>.
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
-
-      <div className="cart-panel__controls">
+      <footer className="cart-panel__footer">
         <label className="checkbox-row">
           <input
             type="checkbox"
@@ -232,81 +289,9 @@ export function CartSummaryPanel({
           />
         </button>
         <p className="cart-panel__note">
-          App chỉ thêm sản phẩm vào giỏ. Bạn tự kiểm tra phí ship và đặt hàng trên từng web.
+          App chỉ thêm vào giỏ. Bạn tự kiểm tra phí ship và đặt hàng trên từng web.
         </p>
-      </div>
-
-      {isSyncing && progress && (
-        <div className="sync-progress" role="status">
-          <div className="sync-progress__top">
-            <span>
-              {SHOP_META[progress.shop].shortName}:{' '}
-              {SYNC_PROGRESS_LABEL[progress.status] ?? progress.status}
-            </span>
-            <span className="tabular-nums">
-              {progress.index}/{progress.total}
-            </span>
-          </div>
-          <div className="progress-bar">
-            <div className="progress-bar__fill" style={{ width: `${progressPct}%` }} />
-          </div>
-        </div>
-      )}
-
-      {lastReport && reportSummary && (
-        <div className="sync-report" role="status">
-          <div className="sync-report__header">
-            <strong>Kết quả đổ giỏ</strong>
-            <button
-              type="button"
-              className="btn btn--icon btn--xs"
-              onClick={onDismissReport}
-              aria-label="Đóng thông báo"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="sync-report__grid tabular-nums">
-            <div className="sync-stat sync-stat--ok">
-              <span>Đã đổ</span>
-              <strong>{reportSummary.pushed}</strong>
-            </div>
-            <div className="sync-stat sync-stat--muted">
-              <span>Bỏ qua</span>
-              <strong>{reportSummary.skipped}</strong>
-            </div>
-            <div className="sync-stat sync-stat--warn">
-              <span>Bị chặn</span>
-              <strong>{reportSummary.blocked}</strong>
-            </div>
-            <div className="sync-stat sync-stat--err">
-              <span>Lỗi</span>
-              <strong>{reportSummary.failed}</strong>
-            </div>
-          </div>
-
-          {lastReport.loginRequiredShops.length > 0 && (
-            <div className="login-required-box">
-              <div className="login-required-box__title">
-                Cần đăng nhập trước khi đổ giỏ:
-              </div>
-              <div className="login-required-box__actions">
-                {lastReport.loginRequiredShops.map((shop) => (
-                  <button
-                    key={shop}
-                    type="button"
-                    className="btn btn--warning btn--xs"
-                    onClick={() => onSwitchTab(shop)}
-                  >
-                    Mở {SHOP_META[shop].shortName} để đăng nhập
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      </footer>
     </aside>
   )
 }

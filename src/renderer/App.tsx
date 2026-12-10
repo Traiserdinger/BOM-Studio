@@ -13,6 +13,7 @@ import type {
   ShopLoginStatus
 } from '../shared/types'
 import { BomTable } from './components/BomTable'
+import type { StatusFilter } from './components/BomStatusStrip'
 import { CandidateDrawer } from './components/CandidateDrawer'
 import { CartSummaryPanel } from './components/CartSummaryPanel'
 import { ColumnMappingModal } from './components/ColumnMappingModal'
@@ -86,6 +87,7 @@ export default function App() {
   // Resets table-local UI such as the status filter and voids stale Undo actions.
   const [tableGeneration, setTableGeneration] = useState(0)
   const tableGenerationRef = useRef(0)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [loginStatus, setLoginStatus] = useState<ShopLoginStatus>(INITIAL_LOGIN_STATUS)
   const [isCheckingLogins, setIsCheckingLogins] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
@@ -131,6 +133,7 @@ export default function App() {
   const startNewTable = useCallback(() => {
     tableGenerationRef.current += 1
     setTableGeneration(tableGenerationRef.current)
+    setStatusFilter('all')
     // Undo offers belong to the table that is going away.
     setToasts((prev) => prev.filter((t) => !t.action))
   }, [])
@@ -652,12 +655,11 @@ export default function App() {
       {activeTab === 'bom' ? (
         <main className="workspace">
           <Toolbar
-            rowCount={rows.length}
+            rows={rows}
             isSearchingAll={isSearchingAll}
             isImporting={isImporting}
             isLocked={isSearchingAll || isSyncingCarts}
             onImportFile={() => void handleImportFile()}
-            onQuickAdd={handleQuickAdd}
             onSearchAll={handleSearchAll}
             onOpenHistory={() => setIsHistoryOpen(true)}
             onClearAll={handleClearAll}
@@ -672,6 +674,8 @@ export default function App() {
                 searchingRowIds={searchingRowIds}
                 isTableLocked={isSearchingAll || isSyncingCarts}
                 activeDrawerRowId={drawerRowId}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
                 onQueryChange={handleQueryChange}
                 onSearchRow={handleSearchRowById}
                 onBomQtyChange={handleBomQtyChange}
@@ -680,6 +684,8 @@ export default function App() {
                 onOpenDrawer={(id) => setDrawerRowId(id)}
                 onDeleteRow={handleDeleteRow}
                 onImportFile={() => void handleImportFile()}
+                onOpenHistory={() => setIsHistoryOpen(true)}
+                onQuickAdd={handleQuickAdd}
               />
             </section>
 
@@ -694,6 +700,7 @@ export default function App() {
               onSyncCarts={(shops) => void handleSyncCarts(shops)}
               onSwitchTab={(tab) => void handleSwitchTab(tab)}
               onDismissReport={() => setLastSyncReport(null)}
+              onFilterStatus={setStatusFilter}
             />
           </div>
         </main>
