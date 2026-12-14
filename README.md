@@ -30,8 +30,8 @@ Bạn đưa vào một file BOM (hoặc gõ tìm từng linh kiện), app tự c
 Yêu cầu: Windows, Node.js 20 trở lên.
 
 ```powershell
-git clone <repo-url>
-cd BOMApp
+git clone https://github.com/Traiserdinger/BOM-Studio.git
+cd BOM-Studio
 npm install
 npm run dev
 ```
