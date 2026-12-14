@@ -1,6 +1,7 @@
 {
   "name": "bom-app",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Windows Electron desktop application for electronics BOM sourcing and 3-shop cart sync",
   "main": "./out/main/index.js",
   "scripts": {

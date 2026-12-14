@@ -1,34 +1,39 @@
 # BOM Studio
 
-Ứng dụng desktop Windows giúp soạn BOM linh kiện điện tử và đổ giỏ hàng lên ba shop linh kiện Việt Nam trong một cửa sổ: **TheGioiIC**, **ICDayRoi** và **Điện Tử Tuyết Nga**.
+[![License: MIT](https://img.shields.io/badge/License-MIT-12704a.svg)](LICENSE)
 
-Bạn đưa vào một file BOM (hoặc gõ tìm từng linh kiện), app tự chuyển đổi mã MPN/footprint thành từ khóa shop hiểu được, tìm theo thứ tự ưu tiên, tính đúng số lượng đặt theo quy cách bán của shop, rồi đổ hàng vào giỏ thật trên từng web. Bạn chỉ còn kiểm tra phí ship và bấm đặt hàng.
+A Windows desktop application (Electron + React + TypeScript) for sourcing electronics Bills of Materials (BOMs) and syncing confirmed carts across three Vietnamese electronics distributors in a single window: **TheGioiIC**, **ICDayRoi**, and **DienTuTuyetNga**.
 
-> App không bao giờ tự bấm nút đặt hàng hay thanh toán. Nó dừng ở bước giỏ hàng.
+Import a BOM file (or quick-add individual components), let the app normalize CAD footprints and MPNs into shop-friendly search queries, match parts in priority order with accurate packaging/MOQ quantities, and push your selections directly into your real logged-in web carts.
 
-## Tính năng
+> **Safety by design:** BOM Studio never submits final checkout or payment. It stops at populating your live carts and opening each shop's cart page for your final review.
 
-- **Nhập BOM**: `.xlsx`, `.xls`, `.csv`, `.tsv` và file `.BOM` xuất từ OrCAD Capture CIS (tự ghép dòng `Reference` bị xuống hàng, tự nhận cột tiếng Việt lẫn tiếng Anh). Cột lạ thì có hộp thoại ghép cột thủ công.
-- **Hiểu footprint CAD**: quy đổi footprint IPC-7351 và Samsung sang tên thông dụng (`RESC1005X40N` → `0402`, `CAPC1608X90N` → `0603`, `cap_cl05_sam` → `0402`, `soic127p600x175-8n` → `SOIC-8`).
-- **Giải mã MPN thành thông số vật lý** (2 tầng, có cache):
-  - Offline: tụ nhôm Panasonic `EEE-*` (`cap_eeefk1e221p` → tụ nhôm SMD 220uF 25V 8x10.2), diode `DIOM*` (SMB/SMC), cuộn cảm `INDPM*`, cầu chì `FUSC*`, đầu nối JST SH, XT30/XT60.
-  - Online (tùy chọn): tra web công khai, hoặc Gemini nếu bạn nhập API key trong phần Cài đặt tra cứu.
-- **Chuẩn hóa giá trị**: `0.1uF` = `100nF`, `4k7` = `4.7k`, `SMD0402` = `0402`.
-- **Khớp theo ưu tiên shop**: TheGioiIC trước, rồi ICDayRoi, rồi Tuyết Nga. Chỉ chuyển shop khi hết hàng, thiếu tồn kho, hoặc không có kết quả khớp chắc chắn. Mỗi dòng BOM chỉ mua ở một shop.
-- **Số lượng đặt đúng quy cách**: hỗ trợ hàng bán theo gói/dây (`gói 100 con`) và MOQ + bội số của TheGioiIC (tụ 0402/0603 tối thiểu 20, mỗi lần tăng 10).
-- **Đổ giỏ an toàn**:
-  - Chặn dòng chưa xác nhận hoặc không tìm thấy.
-  - Không đổ trùng khi bấm lại sau lỗi (theo dõi trạng thái từng dòng).
-  - Lỗi ở một shop không làm mất kết quả của shop khác.
-  - Tùy chọn xóa giỏ cũ trước khi đổ (mặc định tắt).
-- **Phiên đăng nhập bền**: ba shop mở trong tab nhúng của app, đăng nhập một lần là nhớ.
-- **Lịch sử và ghi nhớ**: tự lưu phiên làm việc, lưu BOM theo tên, nhớ sản phẩm bạn đã chọn cho từng từ khóa.
-- **Giao diện**: chế độ sáng/tối, dải tình trạng BOM có lọc nhanh, xóa có Hoàn tác, thông báo nổi, phím Escape đóng hộp thoại.
+## Features
 
-## Cài đặt và chạy
+- **Flexible BOM Import:** Supports `.xlsx`, `.xls`, `.csv`, `.tsv`, and **OrCAD Capture CIS `.BOM`** files (auto-merges wrapped `Reference` lines and detects both English and Vietnamese column headers, with a manual column-mapping modal for custom spreadsheets).
+- **CAD Footprint Normalization:** Translates IPC-7351 and manufacturer footprint names into standard package codes (`RESC1005X40N` → `0402`, `CAPC1608X90N` → `0603`, `cap_cl05_sam` → `0402`, `soic127p600x175-8n` → `SOIC-8`, `SOT94P279X129-5N` → `SOT-23-5`).
+- **Two-Tier MPN/Footprint Enrichment (Cached):**
+  - **Offline decoder:** Extracts physical specs (`SMD`/`THT`, voltage, dimensions) from Panasonic `EEE-*` SMD electrolytic caps (`cap_eeefk1e221p` → `220uF 25V SMD 8x10.2`), IPC-7351 `DIOM*` (SMB/SMC), `INDPM*` inductors, `FUSC*` fuses, JST SH headers, and XT30/XT60 connectors.
+  - **Online lookup (optional):** Falls back to public web snippets—or Gemini (`gemini-2.5-flash`) if you provide an optional API key in Lookup Settings—and caches results locally.
+- **Value Equivalence:** Treats equivalent passive notations as exact matches (`0.1uF` = `100nF`, `4k7` = `4.7k`, `SMD0402` = `0402`).
+- **Shop-Priority Matching:** Searches **TheGioiIC** first, then falls back to **ICDayRoi** and **DienTuTuyetNga** only when out of stock, stock is below required order quantity, or no high-confidence exact match is found. Strictly one shop per BOM row.
+- **Pack-Size & MOQ/Step Rounding:** Supports both pack/strip listings (e.g., `gói 100 con`) and TheGioiIC's `minimum_order_quantity` + `multiples` rules (e.g., `≥20 (+10)` for `0402`/`0603` passives).
+- **Safe, Idempotent Cart Sync:**
+  - Blocks `needs_confirmation` and `unmatched` rows until explicitly confirmed.
+  - Tracks per-row push state (`unpushed` / `pushed` / `modified` / `failed`) so retries never duplicate already-pushed items.
+  - Isolates per-shop errors so a failure on one shop never discards another shop's pushed status.
+  - Optional *"Clear existing web cart before pushing"* toggle (defaults to **off**).
+- **Persistent Embedded Shop Sessions:** Three embedded `WebContentsView` tabs share the `persist:shops` Electron partition—sign in once and stay logged in across restarts.
+- **Workspace Persistence & Learned Mappings:** Auto-saves the active BOM workspace, stores named BOM history, and remembers your preferred product selections per normalized component key.
+- **Desktop UX:** Light & dark (*PCB Studio*) themes, segmented BOM readiness strip with one-click filtering, undoable deletes, floating non-shifting toasts, and keyboard-accessible dialogs (`Escape` + focus return).
 
-Yêu cầu: Windows, Node.js 20 trở lên.
+## Getting Started
 
+### Prerequisites
+- Windows 10/11
+- Node.js 20+
+
+### Install & Run
 ```powershell
 git clone https://github.com/Traiserdinger/BOM-Studio.git
 cd BOM-Studio
@@ -36,61 +41,64 @@ npm install
 npm run dev
 ```
 
-Sau khi đã build, có thể mở nhanh bằng cách double-click `Start-BOMApp.bat`:
-
+### Build & Quick Launch
 ```powershell
 npm run build
 .\Start-BOMApp.bat
 ```
 
-## Cách dùng
+## Workflow
 
-1. Mở lần lượt ba tab **TheGioiIC**, **ICDayRoi**, **Tuyết Nga** và đăng nhập tài khoản. Bấm **Kiểm tra đăng nhập** để xác nhận.
-2. Quay lại tab **Soạn BOM**, bấm **Import BOM** hoặc gõ nhanh linh kiện (`100nf 0402`, `SMBJ15A`).
-3. Bấm **Tìm tự động toàn bộ BOM**. Dòng nào **Cần xác nhận** thì bấm vào để so sánh kết quả ba shop và chọn.
-4. Bấm **Đổ giỏ lên 3 web**. App mở sẵn trang giỏ hàng của từng shop để bạn kiểm tra và đặt hàng.
+1. Open the **TheGioiIC**, **ICDayRoi**, and **Tuyết Nga** tabs in the top bar and sign in to your accounts. Click **Kiểm tra đăng nhập** to verify login status.
+2. Switch back to **Soạn BOM**, click **Import BOM**, or quick-add parts manually (e.g., `100nf 0402`, `SMBJ15A`).
+3. Click **Tìm tự động toàn bộ BOM**. Review any rows marked **Cần xác nhận** using the side-by-side 3-shop candidate drawer.
+4. Click **Đổ giỏ lên 3 web**. BOM Studio populates each shop's live cart and opens the cart page so you can verify shipping and place your orders.
 
-## Lệnh phát triển
+## Development Scripts
 
-| Lệnh | Việc |
+| Command | Description |
 |---|---|
-| `npm run dev` | Chạy app ở chế độ phát triển |
-| `npm run build` | Build vào `out/` |
-| `npm run typecheck` | Kiểm tra kiểu TypeScript |
-| `npm test` | Chạy toàn bộ test (Vitest) |
+| `npm run dev` | Start Electron + Vite in development mode |
+| `npm run build` | Build main, preload, and renderer bundles into `out/` |
+| `npm run typecheck` | Run TypeScript strict type checking (`tsc --noEmit`) |
+| `npm test` | Run the full Vitest test suite |
 
-## Cấu trúc mã nguồn
+## Project Structure
 
 ```text
 src/
-├── shared/types.ts        Kiểu dữ liệu chung và hợp đồng IPC (BomApi)
-├── core/                  Logic thuần, không phụ thuộc Electron
-│   ├── bom-parser.ts        Đọc Excel/CSV/OrCAD .BOM
-│   ├── query-normalizer.ts  Chuẩn hóa giá trị, footprint, quy cách, số lượng đặt
-│   ├── spec-enricher.ts     Giải mã MPN/footprint thành thông số vật lý
-│   ├── matcher.ts           Khớp sản phẩm theo ưu tiên shop
-│   ├── rate-limiter.ts      Giới hạn request song song mỗi shop
-│   └── storage.ts           Lưu trữ JSON cục bộ (ghi nguyên tử)
-├── adapters/              Tìm kiếm và giỏ hàng cho từng shop
-│   ├── thegioiic.ts         Next.js + API giỏ hàng riêng
-│   ├── storefront.ts        Adapter dùng chung cho nền Sapo/Haravan
-│   ├── icdayroi.ts          Cấu hình Sapo
-│   └── tuyetnga.ts          Cấu hình Haravan
-├── main/                  Tiến trình chính Electron
-│   ├── shop-views.ts        Ba tab web nhúng, phiên persist:shops
-│   ├── cart-sync.ts         Đổ giỏ chống trùng, cô lập lỗi theo shop
-│   └── ipc.ts               Các kênh IPC
-├── preload/index.ts       Cầu nối window.bomApi
-└── renderer/              Giao diện React
-tests/                     Test Vitest, kèm HTML mẫu thật của ba shop
-docs/                      Thiết kế, kế hoạch, review giao diện
+├── shared/types.ts        Shared domain models and IPC contract (BomApi)
+├── core/                  Pure, Electron-free business logic
+│   ├── bom-parser.ts        Excel, CSV, TSV, and OrCAD Capture CIS .BOM parser
+│   ├── query-normalizer.ts  Passive equivalence, footprint rules, pack-size & MOQ math
+│   ├── spec-enricher.ts     Two-tier offline + web/Gemini MPN/footprint enricher
+│   ├── matcher.ts           Shop-priority matching and confidence scoring
+│   ├── rate-limiter.ts      Per-shop concurrency limiter (max 2 concurrent) + timeout/retry
+│   └── storage.ts           Atomic local JSON persistence
+├── adapters/              Distributor search parsers and cart sync scripts
+│   ├── thegioiic.ts         Next.js RSC parser + TheGioiIC cart API
+│   ├── storefront.ts        Shared Sapo/Haravan storefront adapter
+│   ├── icdayroi.ts          ICDayRoi (Sapo) profile
+│   └── tuyetnga.ts          DienTuTuyetNga (Haravan) profile
+├── main/                  Electron main process
+│   ├── shop-views.ts        Embedded WebContentsView manager (persist:shops)
+│   ├── cart-sync.ts         Idempotent cart push state machine
+│   └── ipc.ts               Typed ipcMain handlers
+├── preload/index.ts       Context-isolated window.bomApi bridge
+└── renderer/              React UI (BOM table, candidate drawer, cart summary, modals)
+tests/                     Vitest unit & renderer tests + live HTML fixtures
+docs/                      Design specs, implementation plans, and UI review notes
 ```
 
-## Dữ liệu cục bộ
+## Local Data & Privacy
 
-App lưu phiên làm việc, BOM đã lưu, mapping đã học, cài đặt và cache tra cứu trong thư mục dữ liệu người dùng của Electron (`%APPDATA%\bom-app`). Gemini API key (nếu nhập) cũng nằm ở đây, không nằm trong repo.
+Workspace state, saved BOMs, learned mappings, enrichment settings, and enrichment cache are stored locally in Electron's user data directory (`%APPDATA%\bom-app`). If you configure an optional Gemini API key, it is stored only on your machine and is never committed to the repository.
 
-## Lưu ý
+## Notes
 
-- Adapter đọc cấu trúc trang thật của từng shop. Khi shop đổi giao diện, cần cập nhật file adapter tương ứng và HTML mẫu trong `tests/adapters/fixtures/`.
-- App giới hạn tốc độ tìm kiếm (tối đa 2 request song song mỗi shop) để không gây tải cho shop.
+- Shop adapters parse live storefront markup and cart endpoints. If a distributor changes its website layout or cart API, update the corresponding adapter under `src/adapters/` and its fixture in `tests/adapters/fixtures/`.
+- Search concurrency is rate-limited per shop (default: 2 concurrent requests, 10s timeout) to avoid overloading distributor servers.
+
+## License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
